@@ -13,15 +13,16 @@ import { boxesMeet, hitsStroke, inBox, lassoSelect, strokeBox, unionBox } from '
 import type { Box } from './geometry';
 import { History, apply as applyStep, removeStep } from './history';
 import type { Step } from './history';
-import { COLOURS, PAPERS, WIDTHS, emptyDoc, isMode, isPaper, newId, paperSize, roundPts } from './model';
-import type { Colour, InkDoc, Mode, Paper, Stroke } from './model';
-import { altitudeOf, fingerDraws, inkPressure, switchTool, tapAction, toolFor } from './input';
+import { COLOURS, PAPERS, WIDTHS, emptyDoc, isMode, isPaper, isPicked, newId, paperSize, picked, roundPts } from './model';
+import type { Colour, InkDoc, Kind, Mode, Paper, Stroke, StrokeColour } from './model';
+import { recognise } from './shapes';
+import { altitudeOf, fingerDraws, inkPressure, tapAction, toolFor } from './input';
 import type { Tool } from './input';
 import { isHandwritingNote, linkTarget } from './note';
-import { strokePath } from './outline';
+import { drawPath } from './outline';
 import { notebookHeight, paperMarks } from './paper';
 import { MODE_WORDS, PAPER_WORDS } from './settings';
-import { fromSvg, toSvg } from './svg';
+import { PENCIL_ALPHA, fromSvg, toSvg } from './svg';
 import type InkPlugin from './main';
 
 export const VIEW_INK = 'icor-for-life-ink';
@@ -31,6 +32,15 @@ const TOOL_WORDS: Record<Tool, { label: string; icon: string; key: string }> = {
   eraser: { label: 'Eraser', icon: 'eraser', key: 'E' },
   lasso: { label: 'Lasso', icon: 'lasso', key: 'L' },
 };
+/** The ink types in the toolbar (Tom, 2026-11-30): each writes with the pen tool. */
+const KIND_WORDS: Record<Kind, { label: string; icon: string; key: string }> = {
+  pen: { label: 'Pen', icon: 'pen-line', key: 'P' },
+  pencil: { label: 'Pencil', icon: 'pencil', key: 'N' },
+  ink: { label: 'Ink, a fountain pen', icon: 'pen-tool', key: 'I' },
+};
+/** How long the pen rests at the end of a stroke before it snaps to a shape, and how far it may wander (screen px). */
+const HOLD_MS = 500;
+const HOLD_SLACK = 3;
 const WIDTH_WORDS = ['Fine', 'Medium', 'Bold'];
 const COLOUR_WORDS: Record<Colour, string> = { ink: 'Ink', blue: 'Blue', red: 'Red', green: 'Green' };
 const SIZE_CHOICES = [16, 24, 32, 40, 48];
@@ -66,17 +76,24 @@ export class InkView extends FileView {
   private fitted = false;
 
   private tool: Tool = 'pen';
-  private colour: Colour = 'ink';
+  private colour: StrokeColour = 'ink';
+  private kind: Kind = 'pen';
   private width: number = WIDTHS[1];
-  private previousTool: Tool = 'eraser';
-  private thumb: HTMLButtonElement | null = null;
+  private toText: HTMLButtonElement | null = null;
+  private textPanel: HTMLElement | null = null;
+  private colourInput: HTMLInputElement | null = null;
+  private grains = new Map<string, CanvasPattern>();
+  /** the shape converter: when the pen is held still this long at the end of a stroke, the stroke becomes a shape */
+  private holdTimer: number | null = null;
+  private holdAt: { x: number; y: number } | null = null;
   /** the points the browser predicts the pen will reach next: drawn ahead of the stroke, never saved */
   private predicted: number[] = [];
   /** a multi-finger touch that may be a tap (undo, redo) */
   private tap: { start: number; fingers: number; moved: number; origin: Map<number, { x: number; y: number }> } | null = null;
   private spaceDown = false;
 
-  private drawing: { id: number; stroke: Stroke } | null = null;
+  /** the stroke being drawn; `rough` is set once it has snapped to a shape, and keeps the stroke as drawn */
+  private drawing: { id: number; stroke: Stroke; rough?: Stroke } | null = null;
   private erasing: { id: number; ids: Set<string> } | null = null;
   private lasso: { id: number; loop: number[] } | null = null;
   private moving: { id: number; x: number; y: number; dx: number; dy: number } | null = null;
@@ -114,14 +131,20 @@ export class InkView extends FileView {
     // the live layer is drawn on every pen move: a low-latency canvas where the browser has one (Chromium; WebKit
     // ignores the hint), asked for before any other context
     this.live.getContext('2d', { desynchronized: true });
-    this.thumb = root.createEl('button', { cls: 'icor-ink__thumb ik-icon-btn ik-float', attr: { type: 'button' } });
-    this.thumb.addEventListener('click', () => this.setTool(switchTool(this.tool, this.previousTool)));
+    // To text, bottom left (Tom, 2026-11-30, where the double-tap stand-in was): the page, or what the lasso holds,
+    // read by the person's own AI and shown right here as typed text
+    this.toText = root.createEl('button', { cls: 'icor-ink__totext ik-btn ik-float', attr: { type: 'button', 'aria-label': 'Convert the handwriting to typed text' } });
+    setIcon(this.toText.createSpan({ cls: 'icor-ink__totext-icon' }), 'scan-text');
+    this.toText.createSpan({ text: 'To text' });
+    this.toText.addEventListener('click', () => void this.plugin.toText(this));
+    this.colourInput = root.createEl('input', { cls: 'icor-ink__picker', attr: { type: 'color', tabindex: '-1', 'aria-hidden': 'true' } });
+    this.colourInput.addEventListener('input', () => this.pickColour(this.colourInput?.value ?? ''));
     this.wireInput();
     // resized on the next frame: sizing the canvases inside the observer's own callback loops it
     const ro = new ResizeObserver(() => window.requestAnimationFrame(() => this.resize()));
     ro.observe(this.stage);
     this.register(() => ro.disconnect());
-    this.registerEvent(this.app.workspace.on('css-change', () => { this.theme = null; this.paint(); }));
+    this.registerEvent(this.app.workspace.on('css-change', () => { this.theme = null; this.grains.clear(); this.paint(); }));
     this.registerEvent(this.app.vault.on('modify', (f) => { if (f === this.inkFile) void this.onInkChanged(); }));
     this.registerEvent(this.app.metadataCache.on('changed', (f) => { if (f === this.file) this.onPropsChanged(); }));
     this.drawBar();
@@ -290,8 +313,15 @@ export class InkView extends FileView {
       return b;
     };
 
+    // pen, pencil and ink write; the eraser and the lasso edit
     const tools = bar.createDiv({ cls: 'ik-seg icor-ink__tools', attr: { role: 'group', 'aria-label': 'Tool' } });
-    for (const t of Object.keys(TOOL_WORDS) as Tool[]) {
+    for (const k of Object.keys(KIND_WORDS) as Kind[]) {
+      const w = KIND_WORDS[k];
+      const b = tools.createEl('button', { attr: { type: 'button', 'aria-label': `${w.label} (${w.key})`, 'aria-pressed': String(this.tool === 'pen' && this.kind === k) } });
+      setIcon(b, w.icon);
+      b.addEventListener('click', () => { this.kind = k; this.setTool('pen'); });
+    }
+    for (const t of ['eraser', 'lasso'] as Tool[]) {
       const w = TOOL_WORDS[t];
       const b = tools.createEl('button', { attr: { type: 'button', 'aria-label': `${w.label} (${w.key})`, 'aria-pressed': String(this.tool === t) } });
       setIcon(b, w.icon);
@@ -311,22 +341,21 @@ export class InkView extends FileView {
       b.createSpan({ cls: `icor-ink__swatch is-${c}` });
       b.addEventListener('click', () => { this.colour = c; if (this.tool !== 'pen') this.tool = 'pen'; this.drawBar(); });
     }
+    // any other colour: the system's colour picker (on the iPad too); the last one picked stays on its swatch
+    const custom = this.plugin.settings.picked;
+    const more = colours.createEl('button', { attr: { type: 'button', 'aria-label': 'More colours', 'aria-pressed': String(isPicked(this.colour)) } });
+    const sw = more.createSpan({ cls: 'icor-ink__swatch is-picked' });
+    if (custom) sw.setCssProps({ '--icor-ink-picked': custom });
+    else sw.addClass('is-rainbow');
+    more.addEventListener('click', () => {
+      if (custom && !isPicked(this.colour)) { this.colour = custom; if (this.tool !== 'pen') this.tool = 'pen'; this.drawBar(); return; }
+      if (this.colourInput) { this.colourInput.value = custom ?? '#7a5cff'; this.colourInput.click(); }
+    });
 
     const edits = bar.createDiv({ cls: 'icor-ink__group' });
     iconBtn(edits, 'undo-2', 'Undo', () => this.undo(), { disabled: !this.history.canUndo });
     iconBtn(edits, 'redo-2', 'Redo', () => this.redo(), { disabled: !this.history.canRedo });
     iconBtn(edits, 'notebook-tabs', 'Paper', (ev) => this.paperMenu(ev));
-
-    // the thumb switch: what the Pencil's double-tap does in a native app, as a tap target near the hand that holds
-    // the iPad (iPadOS gives the double-tap and the squeeze to native apps only)
-    if (this.thumb) {
-      const next = switchTool(this.tool, this.previousTool);
-      const words = { pen: 'Pen', eraser: 'Eraser', lasso: 'Lasso' }[next];
-      this.thumb.empty();
-      setIcon(this.thumb, TOOL_WORDS[next].icon);
-      this.thumb.setAttr('aria-label', `Switch to ${words.toLowerCase()}`);
-      this.thumb.toggleClass('is-shown', Platform.isMobile || this.plugin.penSeenHere);
-    }
 
     const end = bar.createDiv({ cls: 'icor-ink__end' });
     const process = end.createEl('button', { cls: 'ik-btn ik-btn--sm ik-btn--marker', text: 'Process', attr: { type: 'button' } });
@@ -340,7 +369,7 @@ export class InkView extends FileView {
         .setSection('mode').onClick(() => void this.setPaper({ mode: m })));
     }
     for (const p of PAPERS) {
-      menu.addItem((i) => i.setTitle(PAPER_WORDS[p]).setIcon({ blank: 'square', lines: 'rows-3', grid: 'grid-3x3', dots: 'grip' }[p])
+      menu.addItem((i) => i.setTitle(PAPER_WORDS[p]).setIcon({ blank: 'square', lines: 'rows-3', grid: 'layout-grid', dots: 'grip' }[p])
         .setChecked(this.doc.paper === p).setSection('paper').onClick(() => void this.setPaper({ paper: p })));
     }
     const sizeWord = this.doc.paper === 'grid' ? 'Grid size' : this.doc.paper === 'dots' ? 'Dot spacing' : 'Line height';
@@ -351,8 +380,45 @@ export class InkView extends FileView {
     menu.showAtMouseEvent(ev);
   }
 
+  /** A colour from the system picker: drawn with at once, and kept on the picker's swatch for next time. */
+  private pickColour(value: string) {
+    const c = picked(value);
+    if (!c) return;
+    this.colour = c;
+    this.tool = 'pen';
+    this.plugin.settings.picked = c;
+    void this.plugin.saveSettings();
+    this.drawBar();
+  }
+
+  /** The strokes To text reads: what the lasso holds, else the whole page. */
+  targetStrokes(): Stroke[] {
+    return this.selection.size ? this.doc.strokes.filter((s) => this.selection.has(s.id)) : this.doc.strokes;
+  }
+
+  /** The text To text brought back, in a panel over the page: selectable, with Copy; `null` closes it. */
+  showText(state: { reading: true } | { text: string; note: string } | { error: string } | null) {
+    this.textPanel?.remove();
+    this.textPanel = null;
+    if (this.toText) this.toText.disabled = !!state && 'reading' in state;
+    if (!state) return;
+    const panel = this.contentEl.createDiv({ cls: 'icor-ink__text ik-panel' });
+    this.textPanel = panel;
+    const head = panel.createDiv({ cls: 'icor-ink__text-head' });
+    head.createSpan({ cls: 'ik-section-head', text: 'reading' in state ? 'Reading your handwriting…' : 'error' in state ? 'Could not read it' : 'Typed text' });
+    const close = head.createEl('button', { cls: 'ik-icon-btn', attr: { type: 'button', 'aria-label': 'Close' } });
+    setIcon(close, 'x');
+    close.addEventListener('click', () => this.showText(null));
+    if ('reading' in state) { panel.createDiv({ cls: 'ik-skel ik-skel--line' }); panel.createDiv({ cls: 'ik-skel ik-skel--line' }); return; }
+    if ('error' in state) { panel.createDiv({ cls: 'icor-ink__text-body', text: state.error }); return; }
+    panel.createDiv({ cls: 'icor-ink__text-body', text: state.text });
+    const foot = panel.createDiv({ cls: 'icor-ink__text-foot' });
+    foot.createSpan({ cls: 'ik-meta', text: state.note });
+    const copy = foot.createEl('button', { cls: 'ik-btn ik-btn--sm', text: 'Copy', attr: { type: 'button' } });
+    copy.addEventListener('click', () => { void navigator.clipboard.writeText(state.text).then(() => copy.setText('Copied')); });
+  }
+
   private setTool(t: Tool) {
-    if (t !== this.tool) this.previousTool = this.tool;
     this.tool = t;
     if (t !== 'lasso') this.selection.clear();
     this.drawBar();
@@ -495,7 +561,10 @@ export class InkView extends FileView {
     }
     const pressure = inkPressure(e.pressure, altitudeOf(e), e.pointerType === 'pen');
     this.predicted = [];
-    this.drawing = { id: e.pointerId, stroke: { id: newId(), colour: this.colour, width: this.width, pen: e.pointerType === 'pen', pts: [p.x, p.y, pressure] } };
+    const stroke: Stroke = { id: newId(), colour: this.colour, width: this.width, pen: e.pointerType === 'pen', pts: [p.x, p.y, pressure] };
+    if (this.kind !== 'pen') stroke.kind = this.kind;
+    this.drawing = { id: e.pointerId, stroke };
+    this.armHold(e.clientX, e.clientY);
     this.paintLive();
   }
 
@@ -516,6 +585,9 @@ export class InkView extends FileView {
     const events = typeof e.getCoalescedEvents === 'function' ? e.getCoalescedEvents() : [];
     const all = events.length ? events : [e];
     if (this.drawing && this.drawing.id === e.pointerId) {
+      // once snapped to a shape, the shape stays until the pen lifts
+      if (this.drawing.rough) return;
+      if (!this.holdAt || Math.hypot(e.clientX - this.holdAt.x, e.clientY - this.holdAt.y) > HOLD_SLACK) this.armHold(e.clientX, e.clientY);
       for (const ev of all) {
         const p = this.toPage(ev.clientX, ev.clientY);
         this.drawing.stroke.pts.push(p.x, p.y, inkPressure(ev.pressure, altitudeOf(ev), ev.pointerType === 'pen'));
@@ -563,10 +635,16 @@ export class InkView extends FileView {
     }
     if (this.panning?.id === e.pointerId) { this.panning = null; return; }
     if (this.drawing?.id === e.pointerId) {
-      const stroke = this.drawing.stroke;
+      const { stroke, rough } = this.drawing;
       this.drawing = null;
       this.predicted = [];
-      if (!cancelled) this.commit({ kind: 'add', strokes: [{ ...stroke, pts: roundPts(stroke.pts) }] });
+      this.disarmHold();
+      if (!cancelled && rough) {
+        // the rough stroke and its clean shape as two steps, so undo brings the rough stroke back first
+        const drawn = { ...rough, pts: roundPts(rough.pts) };
+        this.commit({ kind: 'add', strokes: [drawn] }, false);
+        this.commit({ kind: 'replace', from: drawn, to: stroke });
+      } else if (!cancelled) this.commit({ kind: 'add', strokes: [{ ...stroke, pts: roundPts(stroke.pts) }] });
       this.paintLive();
       return;
     }
@@ -678,17 +756,44 @@ export class InkView extends FileView {
     if (e.key === ' ') { this.spaceDown = true; e.preventDefault(); return; }
     if ((e.key === 'Delete' || e.key === 'Backspace') && this.selection.size) { e.preventDefault(); this.deleteSelection(); return; }
     if (e.key === 'Escape' && this.selection.size) { this.selection.clear(); this.paint(); return; }
-    if (k === 'p') this.setTool('pen');
+    if (k === 'p') { this.kind = 'pen'; this.setTool('pen'); }
+    else if (k === 'n') { this.kind = 'pencil'; this.setTool('pen'); }
+    else if (k === 'i') { this.kind = 'ink'; this.setTool('pen'); }
     else if (k === 'e') this.setTool('eraser');
     else if (k === 'l') this.setTool('lasso');
   }
 
   /* ---------------------------------------------------------------- editing */
 
-  private commit(step: Step) {
+  private commit(step: Step, settle = true) {
     this.doc.strokes = applyStep(this.doc.strokes, step);
     this.history.push(step);
-    this.afterChange();
+    if (settle) this.afterChange();
+  }
+
+  /* the shape converter: a stroke whose pen rests still for HOLD_MS becomes the clean shape it stands for */
+  private armHold(x: number, y: number) {
+    this.disarmHold();
+    this.holdAt = { x, y };
+    this.holdTimer = window.setTimeout(() => this.snap(), HOLD_MS);
+  }
+
+  private disarmHold() {
+    if (this.holdTimer !== null) window.clearTimeout(this.holdTimer);
+    this.holdTimer = null;
+    this.holdAt = null;
+  }
+
+  private snap() {
+    this.holdTimer = null;
+    const d = this.drawing;
+    if (!d || d.rough) return;
+    const shape = recognise(d.stroke.pts);
+    if (!shape) return;
+    d.rough = { ...d.stroke, pts: d.stroke.pts.slice() };
+    d.stroke = { ...d.stroke, id: newId(), pts: shape.pts, pen: true, shape: true };
+    this.predicted = [];
+    this.paintLive();
   }
 
   undo() { if (!this.history.canUndo) return; this.doc.strokes = this.history.undo(this.doc.strokes); this.selection.clear(); this.afterChange(); }
@@ -732,7 +837,7 @@ export class InkView extends FileView {
     const keep = new Map<string, { path: Path2D; box: Box; stroke: Stroke }>();
     for (const s of this.doc.strokes) {
       const have = this.cache.get(s.id);
-      keep.set(s.id, have && have.stroke === s ? have : { path: new Path2D(strokePath(s)), box: strokeBox(s), stroke: s });
+      keep.set(s.id, have && have.stroke === s ? have : { path: new Path2D(drawPath(s)), box: strokeBox(s), stroke: s });
     }
     this.cache = keep;
   }
@@ -757,6 +862,50 @@ export class InkView extends FileView {
     if (ready) this.theme = theme;
     else window.setTimeout(() => this.paint(), 200);
     return theme;
+  }
+
+  /** A stroke's colour on screen: the four named ones follow the theme, a picked one is itself. */
+  private inkColour(c: StrokeColour): string {
+    return isPicked(c) ? c : this.colours().ink[c];
+  }
+
+  /** How a stroke is filled: its colour, and for a pencil a see-through fill with grain. Leaves globalAlpha set;
+   *  the base layer resets it per stroke. */
+  private inkStyle(ctx: CanvasRenderingContext2D, s: Stroke) {
+    const colour = this.inkColour(s.colour);
+    if (s.kind !== 'pencil') { ctx.globalAlpha = 1; ctx.fillStyle = colour; return; }
+    ctx.globalAlpha = PENCIL_ALPHA;
+    let grain = this.grains.get(colour);
+    if (!grain) {
+      // graphite: the colour with about a third of its pixels missing, the same random pattern every time
+      const tile = createEl('canvas');
+      tile.width = tile.height = 48;
+      const g = tile.getContext('2d');
+      if (g) {
+        g.fillStyle = colour;
+        g.fillRect(0, 0, 48, 48);
+        const img = g.getImageData(0, 0, 48, 48);
+        let seed = 11;
+        for (let i = 3; i < img.data.length; i += 4) { seed = (seed * 16807) % 2147483647; if (seed % 100 < 32) img.data[i] = 40; }
+        g.putImageData(img, 0, 0);
+        const pattern = ctx.createPattern(tile, 'repeat');
+        if (pattern) { grain = pattern; this.grains.set(colour, grain); }
+      }
+    }
+    if (!grain) { ctx.fillStyle = colour; return; }
+    // one grain per screen pixel, whatever the zoom
+    grain.setTransform(new DOMMatrix().scale(1 / this.cam.z));
+    ctx.fillStyle = grain;
+  }
+
+  /** Fills freehand ink; strokes a clean shape's line at its width, in the style inkStyle set. */
+  private inkDraw(ctx: CanvasRenderingContext2D, s: Stroke, path: Path2D) {
+    if (!s.shape) { ctx.fill(path); return; }
+    ctx.strokeStyle = ctx.fillStyle;
+    ctx.lineWidth = s.width;
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    ctx.stroke(path);
   }
 
   paint() {
@@ -808,11 +957,12 @@ export class InkView extends FileView {
       const shift = mv && this.selection.has(c.stroke.id);
       const box = shift ? { ...c.box, x: c.box.x + mv.dx, y: c.box.y + mv.dy } : c.box;
       if (!boxesMeet(box, view)) continue;
-      ctx.fillStyle = t.ink[c.stroke.colour];
-      if (shift) { ctx.save(); ctx.translate(mv.dx, mv.dy); ctx.fill(c.path); ctx.restore(); }
-      else ctx.fill(c.path);
+      this.inkStyle(ctx, c.stroke);
+      if (shift) { ctx.save(); ctx.translate(mv.dx, mv.dy); this.inkDraw(ctx, c.stroke, c.path); ctx.restore(); }
+      else this.inkDraw(ctx, c.stroke, c.path);
     }
 
+    ctx.globalAlpha = 1;
     const sel = this.selectionBox();
     if (sel) {
       const box = mv ? { ...sel, x: sel.x + mv.dx, y: sel.y + mv.dy } : sel;
@@ -829,9 +979,10 @@ export class InkView extends FileView {
     if (!ctx) return;
     const t = this.colours();
     if (this.drawing) {
-      ctx.fillStyle = t.ink[this.drawing.stroke.colour];
       const st = this.drawing.stroke;
-      ctx.fill(new Path2D(strokePath(this.predicted.length ? { ...st, pts: st.pts.concat(this.predicted) } : st, false)));
+      this.inkStyle(ctx, st);
+      this.inkDraw(ctx, st, new Path2D(drawPath(this.predicted.length && !st.shape ? { ...st, pts: st.pts.concat(this.predicted) } : st, false)));
+      ctx.globalAlpha = 1;
     }
     if (this.lasso && this.lasso.loop.length >= 4) {
       const l = this.lasso.loop;
@@ -848,7 +999,7 @@ export class InkView extends FileView {
     if (this.hover && this.hover.pen && this.tool === 'pen' && !this.drawing) {
       // the Pencil above the glass: a dot of the ink it will write, so the tip is seen before it lands
       ctx.globalAlpha = 0.5;
-      ctx.fillStyle = t.ink[this.colour];
+      ctx.fillStyle = this.inkColour(this.colour);
       ctx.beginPath();
       ctx.arc(this.hover.x, this.hover.y, Math.max(this.width / 2, 1.5 / this.cam.z), 0, Math.PI * 2);
       ctx.fill();

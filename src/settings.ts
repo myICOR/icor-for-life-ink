@@ -2,8 +2,8 @@
  * paper in its properties; these are only the defaults for the next one. */
 import { App, PluginSettingTab, Setting, normalizePath } from 'obsidian';
 import type InkPlugin from './main';
-import { MODES, PAPERS, PAPER_SIZE, isMode, isPaper, paperSize } from './model';
-import type { Mode, Paper } from './model';
+import { MODES, PAPERS, PAPER_SIZE, isMode, isPaper, paperSize, picked } from './model';
+import type { Mode, Paper, Picked } from './model';
 
 export interface InkSettings {
   inboxFolder: string;
@@ -16,6 +16,8 @@ export interface InkSettings {
   fingerDraws: boolean;
   /** open a handwritten note in Ink when it is opened from anywhere */
   openInInk: boolean;
+  /** the colour last picked with the colour picker, kept on its swatch */
+  picked: Picked | null;
 }
 
 export const DEFAULT_SETTINGS: InkSettings = {
@@ -27,6 +29,7 @@ export const DEFAULT_SETTINGS: InkSettings = {
   size: PAPER_SIZE.default,
   fingerDraws: true,
   openInInk: true,
+  picked: null,
 };
 
 const folder = (v: unknown, fallback: string) => {
@@ -45,6 +48,7 @@ export function normaliseSettings(raw: unknown): InkSettings {
     size: r.size === undefined ? DEFAULT_SETTINGS.size : paperSize(r.size),
     fingerDraws: typeof r.fingerDraws === 'boolean' ? r.fingerDraws : DEFAULT_SETTINGS.fingerDraws,
     openInInk: typeof r.openInInk === 'boolean' ? r.openInInk : DEFAULT_SETTINGS.openInInk,
+    picked: picked(r.picked),
   };
 }
 

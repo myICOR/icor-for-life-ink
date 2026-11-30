@@ -6,7 +6,9 @@ import type { Stroke } from './model';
 export type Step =
   | { kind: 'add'; strokes: Stroke[] }
   | { kind: 'remove'; strokes: Stroke[]; at: number[] }
-  | { kind: 'move'; ids: string[]; dx: number; dy: number };
+  | { kind: 'move'; ids: string[]; dx: number; dy: number }
+  /** one stroke in place of another, at the same index: the shape converter's clean shape for the rough stroke */
+  | { kind: 'replace'; from: Stroke; to: Stroke };
 
 export function apply(list: Stroke[], step: Step): Stroke[] {
   switch (step.kind) {
@@ -20,6 +22,8 @@ export function apply(list: Stroke[], step: Step): Stroke[] {
       const ids = new Set(step.ids);
       return list.map((s) => (ids.has(s.id) ? moved(s, step.dx, step.dy) : s));
     }
+    case 'replace':
+      return list.map((s) => (s.id === step.from.id ? step.to : s));
   }
 }
 
@@ -39,6 +43,8 @@ export function revert(list: Stroke[], step: Step): Stroke[] {
     }
     case 'move':
       return apply(list, { kind: 'move', ids: step.ids, dx: -step.dx, dy: -step.dy });
+    case 'replace':
+      return list.map((s) => (s.id === step.to.id ? step.from : s));
   }
 }
 
