@@ -1,0 +1,209 @@
+/* ICOR Ink's own rules, after INKLINE's plugin kit (vendor/ik-kit.css). Every value is a token with Obsidian's own
+   variable as its fallback, so it reads in INKLINE's Ink and Paper rooms and under any other theme. The paper's lines
+   and dots are INKLINE's hairlines; the view reads the --icor-ink-* values below and paints the canvas with them. */
+
+.icor-ink {
+  --icor-ink-page: var(--ik-bg, var(--background-primary));
+  --icor-ink-desk: var(--ik-bg-2, var(--background-secondary));
+  --icor-ink-line: var(--ink-hairline, var(--background-modifier-border));
+  --icor-ink-dot: var(--ink-hairline-emphasis, var(--background-modifier-border-hover));
+  --icor-ink-sel: var(--ik-text-3, var(--text-faint));
+  --icor-ink-c-ink: var(--ik-text, var(--text-normal));
+  --icor-ink-c-blue: var(--color-blue, var(--text-accent));
+  --icor-ink-c-red: var(--color-red, var(--text-error));
+  --icor-ink-c-green: var(--color-green, var(--text-success));
+  position: relative;
+  padding: 0;
+  overflow: hidden;
+  font-family: var(--ik-font-body, var(--font-interface));
+}
+
+.icor-ink__stage {
+  position: absolute;
+  inset: 0;
+  outline: none;
+}
+
+.icor-ink__base,
+.icor-ink__live {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+/* the pen owns every touch on the paper: no page scroll, no text selection, no long-press callout */
+.icor-ink__live {
+  touch-action: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  cursor: crosshair;
+}
+
+.icor-ink__live.is-erasing {
+  cursor: cell;
+}
+
+.icor-ink__live.is-lasso {
+  cursor: default;
+}
+
+/* the toolbar floats over the paper, centred at the top */
+.icor-ink__bar {
+  position: absolute;
+  top: 12px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: center;
+  gap: 8px;
+  padding: 6px;
+  width: max-content;
+  max-width: calc(100% - 24px);
+  border-radius: var(--ik-r-panel, var(--radius-l));
+}
+
+.icor-ink__bar > * {
+  flex: none;
+}
+
+.icor-ink__group,
+.icor-ink__end {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.icor-ink__end {
+  padding-left: 6px;
+  border-left: 1px solid var(--ik-border, var(--background-modifier-border));
+}
+
+.icor-ink__bar .ik-seg button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 30px;
+}
+
+.icor-ink__bar .ik-seg svg {
+  width: 16px;
+  height: 16px;
+}
+
+/* a width is shown as a dot of its size, a colour as a swatch of its ink */
+.icor-ink__width {
+  display: block;
+  width: var(--w);
+  height: var(--w);
+  border-radius: 50%;
+  background: var(--ik-text, var(--text-normal));
+}
+
+.icor-ink__swatch {
+  display: block;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 1px var(--ik-border-2, var(--background-modifier-border-hover));
+}
+
+.icor-ink__swatch.is-ink {
+  background: var(--icor-ink-c-ink);
+}
+
+.icor-ink__swatch.is-blue {
+  background: var(--icor-ink-c-blue);
+}
+
+.icor-ink__swatch.is-red {
+  background: var(--icor-ink-c-red);
+}
+
+.icor-ink__swatch.is-green {
+  background: var(--icor-ink-c-green);
+}
+
+.icor-ink__status {
+  position: absolute;
+  right: 14px;
+  bottom: 10px;
+  font-size: var(--ik-t-meta, 12px);
+  color: var(--ik-text-3, var(--text-faint));
+  font-variant-numeric: tabular-nums;
+  opacity: 0;
+  transition: opacity var(--ik-quick, 120ms) ease;
+  pointer-events: none;
+}
+
+.icor-ink__status.is-shown {
+  opacity: 1;
+}
+
+/* the drawing as it shows inside the note: the SVG is dark ink on white paper, so it reads without the plugin in
+   any viewer; in a dark theme it turns to light ink on dark paper, its colours kept */
+.theme-dark .internal-embed img[alt="ICOR Ink"] {
+  filter: invert(0.88) hue-rotate(180deg);
+}
+
+.internal-embed img[alt="ICOR Ink"] {
+  border-radius: var(--ik-r-card, var(--radius-m));
+  box-shadow: 0 0 0 1px var(--ik-border, var(--background-modifier-border));
+}
+
+/* the thumb switch: pen and the tool before it, a tap target where the hand that holds a tablet rests (the Pencil's
+   double-tap and squeeze reach native apps only) */
+.icor-ink .icor-ink__thumb.ik-icon-btn {
+  position: absolute;
+  left: 16px;
+  bottom: 16px;
+  display: none;
+  width: 48px;
+  height: 48px;
+  border-radius: var(--ik-r-panel, var(--radius-l));
+  /* a floating thing, like the toolbar: the kit's icon button alone is see-through */
+  background: var(--ik-float-bg, var(--background-primary));
+  box-shadow: var(--ik-float, var(--shadow-s)), inset 0 0 0 1px var(--ik-border, var(--background-modifier-border));
+  color: var(--ik-text, var(--text-normal));
+}
+
+.icor-ink .icor-ink__thumb.ik-icon-btn.is-shown {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.icor-ink .icor-ink__thumb.ik-icon-btn svg {
+  width: 20px;
+  height: 20px;
+}
+
+/* on a phone, a tablet or any touch screen every control is at least 44 points, the size a finger hits */
+.is-mobile .icor-ink__bar .ik-seg button,
+.is-mobile .icor-ink__bar .ik-icon-btn {
+  min-width: 44px;
+  min-height: 44px;
+}
+
+.is-mobile .icor-ink__bar .ik-btn {
+  min-height: 44px;
+}
+
+@media (pointer: coarse) {
+  .icor-ink__bar .ik-seg button,
+  .icor-ink__bar .ik-icon-btn {
+    min-width: 44px;
+    min-height: 44px;
+  }
+
+  .icor-ink__bar .ik-btn {
+    min-height: 44px;
+  }
+}
+
+/* nothing in the view is text to select: a long press with the Pencil or a finger never starts a selection */
+.icor-ink {
+  -webkit-user-select: none;
+}

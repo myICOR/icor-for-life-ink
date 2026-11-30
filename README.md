@@ -1,0 +1,139 @@
+# ICOR Ink
+
+**Write by hand in your vault, and keep what you wrote.**
+
+A handwritten note you open like a scratchpad: a notebook page that grows
+downward as you write, or a canvas without edges. Your ink stays yours, as a
+picture any app can show, and the note waits in your inbox until you read it
+back into your system, by hand or with your AI.
+
+Part of the [ICOR for Life](https://myicor.com) suite.
+
+## What it is for
+
+- **Two modes, per note.** A **notebook**: a page of fixed width with always a
+  screen of paper under your last line. A **canvas**: pan and zoom without end.
+- **Paper, per note.** Blank, lines, grid or dots, with its line height, grid
+  size or dot spacing. A default for new notes in the settings.
+- **A pen that feels pressure** (the Apple Pencil on Obsidian for iPad; a mouse
+  or trackpad on the desktop), three widths, four colours, an eraser, a lasso
+  to move or delete, undo and redo.
+- **iPad first, with the Apple Pencil.** Pressure, tilt (laid flat it shades
+  broader), every point it reports and the ones it predicts, so the ink keeps
+  up with the tip, and hover on the iPads that have it.
+- **Palm rejection.** Once a pen has written on a device, a palm or a finger
+  never draws there again: one finger scrolls, two pinch. Two fingers tapped
+  undo, three redo.
+- **A thumb switch** for what the Pencil's double-tap does in native apps
+  (iPadOS keeps the double-tap and the squeeze for them): one tap between the
+  pen and the tool before it.
+- **Any pen.** Android tablets with a stylus and Windows pens work the same
+  way; a pen's eraser end and barrel button erase while held.
+- **Process.** The one button that matters: open a note beside the ink and
+  type it up, hand it to your AI (with ICOR AI Chat) to read the handwriting
+  and describe the sketches, link it as context into a note or a running
+  Workbench project, or archive it.
+
+## Getting started
+
+"New handwritten note" in the left ribbon or the command palette. The note
+lands in `01 Inbox/` and opens in Ink. Open it again from anywhere and it
+opens in Ink; the note icon in its header shows it as a note (its properties
+and `## AI Expansion`), the pen icon brings it back.
+
+Keys in Ink: P pen, E eraser, L lasso, ⌘Z undo, ⇧⌘Z redo, Delete removes what
+the lasso holds, Space and drag pans, ⌘ and scroll (or a pinch) zooms.
+
+## The files
+
+Every handwritten note is two files, both plain and both synced by Obsidian
+Sync with its default settings:
+
+- **The note**, `01 Inbox/2026-11-30 Handwritten note.md`, of type
+  `handwriting`. Its properties hold the mode and the paper (`ink_mode`,
+  `paper`, `paper_size`) and link the ink (`ink_file`); its body shows the ink
+  as a picture, then `## AI Expansion`, where the text read from it goes.
+- **The ink**, `10 Files/Images/Handwriting/2026-11-30 Handwritten note.svg`.
+  A real SVG: every stroke a path, on a white page, so a browser or any image
+  viewer shows it. The pen points themselves (with their pressure) are in the
+  same file, in `<metadata id="icor-ink">`, so Ink opens it again exactly as
+  drawn.
+
+Without the plugin, the note is still a note that shows your drawing.
+
+## Settings
+
+- **New notes**: the mode, the paper, and the line height, grid size and dot
+  spacing.
+- **Draw with a finger**: until a pen is used.
+- **Open handwritten notes in Ink**.
+- **Folders**: where new notes go (`01 Inbox`), where Archive files them
+  (`04 Notes/Handwriting`), and where the ink goes
+  (`10 Files/Images/Handwriting`).
+
+## What it touches
+
+- **Writes** a new note and its SVG when you start one; the SVG as you write;
+  the note's properties when you change its paper or process it; a PNG of the
+  ink beside the SVG when you choose Read with AI; one embed line at the end of
+  a note you link the ink into, and a new note when you choose to type it up in
+  one. Archive moves the note with Obsidian's own rename, so links follow.
+- **Never** changes an SVG that is not an Ink file, and never deletes a note.
+- **Read with AI** hands the note to ICOR AI Chat, a plugin of its own, and
+  only when you press it.
+
+**It makes no network connection and starts no process.**
+
+## Good to know
+
+- **Desktop and mobile.**
+- **On INKLINE's plugin kit**: its toolbar, buttons and fields look the same as
+  in every ICOR plugin and under any theme; the paper's lines are the theme's
+  hairlines, so they read in the Ink and Paper rooms.
+- **Beta.** If something looks off, open an issue.
+
+## Development
+
+`npm run gate` runs the typecheck, the build, the lint and the tests.
+
+The pen's outline is drawn by [perfect-freehand](https://github.com/steveruizok/perfect-freehand)
+(MIT, Steve Ruiz).
+
+## Part of the ICOR for Life suite
+
+ICOR Ink is one of the plugins of ICOR for Life: your life and work in Obsidian as plain markdown, organised by ICOR (Input, Control, Output, Refine). Each plugin works on its own. Together they work best, because they share one structure for your notes, one look and one place for your AI.
+
+- [ICOR Objects](https://community.obsidian.md/plugins/icor-for-life-objects): your notes as connected objects, each of the right type in its folder.
+- [ICOR Journal](https://community.obsidian.md/plugins/icor-for-life-journal): your journal entries as a calm journal you can browse.
+- [ICOR Planner](https://community.obsidian.md/plugins/icor-for-life-planner): your week on one board, with tasks, starred email and calendars.
+- [ICOR AI Chat](https://community.obsidian.md/plugins/icor-for-life-chat): a chat panel and bots that work from your vault.
+- [ICOR Connect](https://community.obsidian.md/plugins/icor-for-life-connect): your myICOR membership inside your vault.
+- [ICOR Canvases](https://community.obsidian.md/plugins/icor-for-life-canvases): ink, nested canvases, and where every note sits on them.
+- **ICOR Ink** (this plugin): handwritten notes in a notebook or on a canvas, with a pen that feels pressure.
+- [ICOR Focus](https://community.obsidian.md/plugins/icor-for-life-focus): a map of where your attention goes.
+- [ICOR Outliner](https://community.obsidian.md/plugins/icor-for-life-outliner): lists that behave like an outline.
+- [ICOR PDF Annotation](https://community.obsidian.md/plugins/icor-for-life-pdf-annotation): highlights on a PDF as notes in your vault.
+- [ICOR Scratchpad](https://community.obsidian.md/plugins/icor-for-life-scratchpad): a floating scratchpad behind a shortcut you pick.
+- [ICOR SQLite Viewer](https://community.obsidian.md/plugins/icor-for-life-sqlite-viewer): the SQLite databases in your vault, read-only, with dashboards.
+- [ICOR Terminal](https://community.obsidian.md/plugins/icor-for-life-terminal): a real terminal inside your vault.
+- [ICOR Interface](https://community.obsidian.md/plugins/icor-for-life-interface): the vault's look in one place, drawn by the INKLINE theme.
+
+They are made for the ICOR for Life vault, which sets up the folders, the note types and the AI they share. Get it, and learn the ICOR way, at [myicor.com](https://myicor.com).
+
+## Licence
+
+Source available, not open source: this plugin is under the [PolyForm Shield License 1.0.0](LICENSE), held by Paperless Movement, S.L. (myICOR).
+
+In plain words:
+
+- **Use it for anything**: privately, at work, in your business, free of charge.
+- **Change it** for your own use, and share your changes with the people you help.
+- **Don't build a competing product or service on it**: no plugin, app, suite, course or coaching service, free or paid, that does what ICOR for Life or myICOR does. Coaching and setting up ICOR for Life for others is part of the myICOR membership.
+
+Versions released before 0.2.1 stay under the MIT License, as they were published.
+
+The licence covers the code only. "ICOR", "ICOR for Life", "myICOR" and "Paperless Movement" are trademarks of Paperless Movement, S.L.; a fork needs its own plugin id and name.
+
+The bundled [perfect-freehand](https://github.com/steveruizok/perfect-freehand) keeps its own MIT License (Steve Ruiz) and is not under this licence.
+
+Contributions come in under the same terms as the project, the PolyForm Shield License 1.0.0.
