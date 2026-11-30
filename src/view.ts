@@ -81,7 +81,6 @@ export class InkView extends FileView {
   private width: number = WIDTHS[1];
   private toText: HTMLButtonElement | null = null;
   private textPanel: HTMLElement | null = null;
-  private colourInput: HTMLInputElement | null = null;
   private grains = new Map<string, CanvasPattern>();
   /** the shape converter: when the pen is held still this long at the end of a stroke, the stroke becomes a shape */
   private holdTimer: number | null = null;
@@ -137,8 +136,7 @@ export class InkView extends FileView {
     setIcon(this.toText.createSpan({ cls: 'icor-ink__totext-icon' }), 'scan-text');
     this.toText.createSpan({ text: 'To text' });
     this.toText.addEventListener('click', () => void this.plugin.toText(this));
-    this.colourInput = root.createEl('input', { cls: 'icor-ink__picker', attr: { type: 'color', tabindex: '-1', 'aria-hidden': 'true' } });
-    this.colourInput.addEventListener('input', () => this.pickColour(this.colourInput?.value ?? ''));
+
     this.wireInput();
     // resized on the next frame: sizing the canvases inside the observer's own callback loops it
     const ro = new ResizeObserver(() => window.requestAnimationFrame(() => this.resize()));
@@ -341,16 +339,21 @@ export class InkView extends FileView {
       b.createSpan({ cls: `icor-ink__swatch is-${c}` });
       b.addEventListener('click', () => { this.colour = c; if (this.tool !== 'pen') this.tool = 'pen'; this.drawBar(); });
     }
-    // any other colour: the system's colour picker (on the iPad too); the last one picked stays on its swatch
+    // the colour picked last, as a swatch of its own
     const custom = this.plugin.settings.picked;
-    const more = colours.createEl('button', { attr: { type: 'button', 'aria-label': 'More colours', 'aria-pressed': String(isPicked(this.colour)) } });
-    const sw = more.createSpan({ cls: 'icor-ink__swatch is-picked' });
-    if (custom) sw.setCssProps({ '--icor-ink-picked': custom });
-    else sw.addClass('is-rainbow');
-    more.addEventListener('click', () => {
-      if (custom && !isPicked(this.colour)) { this.colour = custom; if (this.tool !== 'pen') this.tool = 'pen'; this.drawBar(); return; }
-      if (this.colourInput) { this.colourInput.value = custom ?? '#7a5cff'; this.colourInput.click(); }
-    });
+    if (custom) {
+      const b = colours.createEl('button', { attr: { type: 'button', 'aria-label': `Colour ${custom}`, 'aria-pressed': String(this.colour === custom) } });
+      b.createSpan({ cls: 'icor-ink__swatch is-picked' }).setCssProps({ '--icor-ink-picked': custom });
+      b.addEventListener('click', () => { this.colour = custom; if (this.tool !== 'pen') this.tool = 'pen'; this.drawBar(); });
+    }
+    // any other colour: the system's own colour picker. The colour field itself is what the finger or the Pencil
+    // taps (iPadOS opens a picker only for a real tap on it, never for a click made in code)
+    const more = colours.createEl('label', { cls: 'icor-ink__more', attr: { 'aria-label': 'More colours' } });
+    more.createSpan({ cls: 'icor-ink__swatch is-rainbow' });
+    const input = more.createEl('input', { cls: 'icor-ink__picker', attr: { type: 'color', 'aria-label': 'More colours' } });
+    input.value = custom ?? '#7a5cff';
+    input.addEventListener('input', () => this.pickColour(input.value));
+    input.addEventListener('change', () => this.pickColour(input.value));
 
     const edits = bar.createDiv({ cls: 'icor-ink__group' });
     iconBtn(edits, 'undo-2', 'Undo', () => this.undo(), { disabled: !this.history.canUndo });
@@ -383,7 +386,7 @@ export class InkView extends FileView {
   /** A colour from the system picker: drawn with at once, and kept on the picker's swatch for next time. */
   private pickColour(value: string) {
     const c = picked(value);
-    if (!c) return;
+    if (!c || (c === this.colour && c === this.plugin.settings.picked)) return;
     this.colour = c;
     this.tool = 'pen';
     this.plugin.settings.picked = c;
@@ -886,15 +889,15 @@ export class InkView extends FileView {
         g.fillRect(0, 0, 48, 48);
         const img = g.getImageData(0, 0, 48, 48);
         let seed = 11;
-        for (let i = 3; i < img.data.length; i += 4) { seed = (seed * 16807) % 2147483647; if (seed % 100 < 32) img.data[i] = 40; }
+        for (let i = 3; i < img.data.length; i += 4) { seed = (seed * 16807) % 2147483647; const r = seed % 100; img.data[i] = r < 30 ? 0 : r < 55 ? 110 : 255; }
         g.putImageData(img, 0, 0);
         const pattern = ctx.createPattern(tile, 'repeat');
         if (pattern) { grain = pattern; this.grains.set(colour, grain); }
       }
     }
     if (!grain) { ctx.fillStyle = colour; return; }
-    // one grain per screen pixel, whatever the zoom
-    grain.setTransform(new DOMMatrix().scale(1 / this.cam.z));
+    // one grain per screen pixel, whatever the zoom (where the browser can scale a pattern; else it scales with the page)
+    try { grain.setTransform(new DOMMatrix().scale(1 / this.cam.z)); } catch { /* an older WebKit */ }
     ctx.fillStyle = grain;
   }
 
