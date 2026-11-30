@@ -25,10 +25,10 @@ export function frame(doc: InkDoc): { x: number; y: number; w: number; h: number
 }
 
 /** How see-through a pencil stroke is, in the view, the file and a picture for the AI. */
-export const PENCIL_ALPHA = 0.78;
+export const PENCIL_ALPHA = 0.62;
 
 /** The pencil's grain: fine noise that takes bits out of the stroke, like graphite on paper. */
-const GRAIN = '  <defs><filter id="icor-ink-grain" x="0" y="0" width="100%" height="100%"><feTurbulence type="fractalNoise" baseFrequency="1.6" numOctaves="1" seed="3" result="n"/><feColorMatrix in="n" type="matrix" values="0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 -2.2 1.6" result="g"/><feComposite in="SourceGraphic" in2="g" operator="in"/></filter></defs>';
+const GRAIN = '  <defs><filter id="icor-ink-grain" x="0" y="0" width="100%" height="100%"><feTurbulence type="fractalNoise" baseFrequency="1.6" numOctaves="1" seed="3" result="n"/><feColorMatrix in="n" type="matrix" values="0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 -3 1.9" result="g"/><feComposite in="SourceGraphic" in2="g" operator="in"/></filter></defs>';
 
 export function toSvg(doc: InkDoc): string {
   const f = frame(doc);

@@ -2,6 +2,13 @@
 
 All notable changes to ICOR Ink. Versions follow [Semantic Versioning](https://semver.org/).
 
+## [1.1.1] - 2026-11-30
+
+### Fixed
+- **The colour picker opens on the iPad** (Tom: "clicking it does nothing"). iPadOS opens its colour picker only for a real tap on the colour field, never for a click made in code, so the field now sits over the rainbow swatch and takes the tap itself. The colour picked last gets a swatch of its own next to it.
+- **Pen, pencil and ink look different on the iPad** (Tom: "it's always the same style"). They were saved as their types but drawn too alike to tell apart. Pencil is now a thin, even, lighter line with a stronger grain. Ink is a broad nib: thick on strokes across the nib (down and to the right), a hairline along it (up and to the right), growing with pressure, as calligraphy does. Pen stays as it was.
+- `package-lock.json` carries the plugin's version again.
+
 ## [1.1.0] - 2026-11-30
 
 ### Added

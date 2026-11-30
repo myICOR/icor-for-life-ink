@@ -12,19 +12,67 @@ function options(s: Shape, last: boolean) {
   const simulatePressure = !s.pen;
   if (s.shape) return { size: s.width, thinning: 0, smoothing: 0.2, streamline: 0, simulatePressure: false, last };
   if (s.kind === 'pencil') {
-    // graphite: thinner, barely swells with pressure, follows the hand closely
-    return { size: s.width * 0.8, thinning: 0.3, smoothing: 0.6, streamline: 0.3, simulatePressure, last };
-  }
-  if (s.kind === 'ink') {
-    // a fountain pen: thin to thick with pressure, the start and the end taper to a point
-    return { size: s.width * 1.15, thinning: 0.85, smoothing: 0.62, streamline: 0.4, simulatePressure, last,
-      start: { taper: s.width * 6, cap: true }, end: { taper: s.width * 8, cap: true } };
+    // graphite: a thin, even line that hardly swells with pressure (its look is the grain and the lighter tone)
+    return { size: s.width * 0.7, thinning: 0.12, smoothing: 0.6, streamline: 0.3, simulatePressure, last };
   }
   return { size: s.width, thinning: s.pen ? 0.6 : 0.5, smoothing: 0.5, streamline: s.pen ? 0.35 : 0.5, simulatePressure, last };
 }
 
+/** The broad nib's angle: held as a right hand holds a fountain pen, so a stroke up and to the right is a hairline and
+ *  one down and to the right is at its broadest. */
+const NIB = (-45 * Math.PI) / 180;
+
+/** Ink, a fountain pen with a broad nib (1.1.1, Tom on the iPad: "always the same style"): the width follows the
+ *  direction of the stroke, thick across the nib and a hairline along it, like calligraphy, and grows with pressure;
+ *  the ends taper. Its own outline, because perfect-freehand's width follows pressure only. */
+export function nibOutline(s: Pick<Stroke, 'width' | 'pen' | 'pts'>, last = true): number[][] {
+  const raw: number[][] = [];
+  for (let i = 0; i < s.pts.length; i += 3) raw.push([s.pts[i] ?? 0, s.pts[i + 1] ?? 0, s.pen ? s.pts[i + 2] ?? 0.5 : 0.5]);
+  // follow the hand a little behind it, and drop points closer than half a unit, so the edge stays smooth
+  const q: number[][] = [];
+  for (const p of raw) {
+    const prev = q[q.length - 1];
+    if (!prev) { q.push(p.slice()); continue; }
+    const x = prev[0]! + (p[0]! - prev[0]!) * 0.6, y = prev[1]! + (p[1]! - prev[1]!) * 0.6;
+    if (Math.hypot(x - prev[0]!, y - prev[1]!) < 0.5) continue;
+    q.push([x, y, p[2]!]);
+  }
+  if (last && raw.length > 1) q.push(raw[raw.length - 1]!.slice());
+  const n = q.length;
+  const broad = s.width * 2.2, hair = Math.max(0.6, s.width * 0.16);
+  const dx = Math.cos(NIB), dy = Math.sin(NIB);
+  if (n < 2) {
+    const [x, y] = q[0] ?? [0, 0];
+    const r = broad / 2;
+    return [[x! - dx * r, y! - dy * r], [x! + dx * r, y! + dy * r], [x! + dx * r + 0.5, y! + dy * r + 0.5], [x! - dx * r + 0.5, y! - dy * r + 0.5]];
+  }
+  const left: number[][] = [], right: number[][] = [], widths: number[] = [], normals: number[][] = [];
+  for (let i = 0; i < n; i++) {
+    // the direction over a few points, so a wobble of the hand does not wobble the edge
+    const a = q[Math.max(0, i - 2)]!, b = q[Math.min(n - 1, i + 2)]!;
+    let tx = b[0]! - a[0]!, ty = b[1]! - a[1]!;
+    const len = Math.hypot(tx, ty) || 1;
+    tx /= len; ty /= len;
+    // across the nib: |t × nib| is 1 when the stroke runs across the nib, 0 when along it
+    const across = Math.abs(tx * dy - ty * dx);
+    const pressure = 0.55 + 0.7 * (q[i]![2] ?? 0.5);
+    const taper = Math.min(1, (i + 1) / 4, last ? (n - i) / 4 : 1);
+    widths.push(Math.max(hair, (hair + (broad - hair) * across) * pressure * taper) / 2);
+    normals.push([-ty, tx]);
+  }
+  // the width eases from point to point, as ink does, instead of jumping where the stroke turns
+  for (let i = 0; i < n; i++) {
+    const w = ((widths[i - 1] ?? widths[i]!) + 2 * widths[i]! + (widths[i + 1] ?? widths[i]!)) / 4;
+    const [nx, ny] = normals[i]!;
+    left.push([q[i]![0]! + nx! * w, q[i]![1]! + ny! * w]);
+    right.push([q[i]![0]! - nx! * w, q[i]![1]! - ny! * w]);
+  }
+  return [...left, ...right.reverse()];
+}
+
 /** The outline polygon of a stroke's points, as [x, y] pairs. `last` is false while the pen is still down. */
 export function outlinePoints(s: Shape, last = true): number[][] {
+  if (s.kind === 'ink' && !s.shape) return nibOutline(s, last);
   const input: number[][] = [];
   for (let i = 0; i < s.pts.length; i += 3) input.push([s.pts[i] ?? 0, s.pts[i + 1] ?? 0, s.pts[i + 2] ?? 0.5]);
   return getStroke(input, options(s, last));
