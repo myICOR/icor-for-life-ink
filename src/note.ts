@@ -69,6 +69,24 @@ export function withContext(text: string, name: string): string {
   return text.replace(/\s*$/, '') + `\n\n![[${name}]]\n`;
 }
 
+/** The note's text with typed text the AI read from the ink added under `## AI Expansion` (made when it is missing),
+ *  marked as the AI's reading with its day, below whatever is there. The person's words above are never touched. */
+export function withAiText(text: string, typed: string, when: string): string {
+  const block = `### Typed text, read by AI on ${when}\n\n${typed.trim()}\n`;
+  const body = text.replace(/\s*$/, '');
+  if (!new RegExp(`^${AI_HEADING}\\s*$`, 'm').test(body)) return `${body}\n\n${AI_HEADING}\n\n${block}`;
+  return `${body}\n\n${block}`;
+}
+
+/** What To text asks the AI: the words only, so they can be shown as typed text. */
+export function transcribePrompt(pngPath: string): string {
+  return [
+    `Transcribe the handwriting in this picture word for word: \`${pngPath}\`.`,
+    'Keep its lines, its order and its language. Write a word you cannot read as [?] and a guess as [word?]. A drawing becomes one line in square brackets saying what it shows.',
+    'Reply with the text only: no introduction, no comment, no formatting around it. Do not change any file.',
+  ].join('\n');
+}
+
 /** The line a skill or the AI Chat reads to process a note: what to read, where the picture is, which skill. */
 export function aiPrompt(notePath: string, pngPath: string): string {
   const name = notePath.replace(/^.*\//, '').replace(/\.md$/, '');

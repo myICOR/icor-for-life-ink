@@ -12,6 +12,15 @@ export type Paper = (typeof PAPERS)[number];
 export const COLOURS = ['ink', 'blue', 'red', 'green'] as const;
 export type Colour = (typeof COLOURS)[number];
 
+/** A colour picked by hand: a fixed #rrggbb that stays the same in light and dark (the four above follow the theme). */
+export type Picked = `#${string}`;
+export type StrokeColour = Colour | Picked;
+
+/** The ink types (Tom, 2026-11-30): a pen (pressure and tilt), a pencil (thinner, see-through, grain; tilt shades)
+ *  and ink, a fountain pen (strong pressure contrast, tapered starts and ends). */
+export const KINDS = ['pen', 'pencil', 'ink'] as const;
+export type Kind = (typeof KINDS)[number];
+
 /** Three pen widths, as the stroke's diameter in page units at full pressure. */
 export const WIDTHS = [2, 3.5, 6] as const;
 
@@ -28,10 +37,14 @@ export const PAGE_WIDTH = 820;
  *  pen drew it (its pressure is real); a mouse or finger stroke has its pressure simulated from speed. */
 export interface Stroke {
   id: string;
-  colour: Colour;
+  colour: StrokeColour;
   width: number;
   pen: boolean;
   pts: number[];
+  /** the ink type; absent is a pen, so files from 1.0 read unchanged */
+  kind?: Kind;
+  /** a clean shape the shape converter made from a rough one: drawn with an even line */
+  shape?: boolean;
 }
 
 export interface InkDoc {
@@ -47,6 +60,20 @@ export interface InkDoc {
 export function isMode(v: unknown): v is Mode { return typeof v === 'string' && (MODES as readonly string[]).includes(v); }
 export function isPaper(v: unknown): v is Paper { return typeof v === 'string' && (PAPERS as readonly string[]).includes(v); }
 export function isColour(v: unknown): v is Colour { return typeof v === 'string' && (COLOURS as readonly string[]).includes(v); }
+export function isPicked(v: unknown): v is Picked { return typeof v === 'string' && /^#[0-9a-f]{6}$/.test(v); }
+export function isKind(v: unknown): v is Kind { return typeof v === 'string' && (KINDS as readonly string[]).includes(v); }
+
+/** The colour a stroke has in the file and in a picture for the AI. */
+export function hexOf(c: StrokeColour): string { return isPicked(c) ? c : INK_HEX[c]; }
+
+/** A picked colour as the file stores it (#rrggbb, lower case), or null when it is not one. */
+export function picked(v: unknown): Picked | null {
+  if (typeof v !== 'string') return null;
+  const s = v.trim().toLowerCase();
+  if (/^#[0-9a-f]{6}$/.test(s)) return s as Picked;
+  if (/^#[0-9a-f]{3}$/.test(s)) return `#${s[1]}${s[1]}${s[2]}${s[2]}${s[3]}${s[3]}` as Picked;
+  return null;
+}
 
 /** A paper step from anything a property or a setting holds, kept in range; the default when it is not a number. */
 export function paperSize(v: unknown): number {
@@ -76,13 +103,16 @@ export function normaliseStroke(raw: unknown): Stroke | null {
   const pts = Array.isArray(r.pts) ? r.pts.filter((n): n is number => typeof n === 'number' && Number.isFinite(n)) : [];
   if (pts.length < 3 || pts.length % 3 !== 0) return null;
   const width = typeof r.width === 'number' && r.width > 0 && r.width < 100 ? r.width : WIDTHS[1];
-  return {
+  const out: Stroke = {
     id: typeof r.id === 'string' && r.id ? r.id : newId(),
-    colour: isColour(r.colour) ? r.colour : 'ink',
+    colour: isColour(r.colour) ? r.colour : picked(r.colour) ?? 'ink',
     width,
     pen: r.pen === true,
     pts,
   };
+  if (isKind(r.kind) && r.kind !== 'pen') out.kind = r.kind;
+  if (r.shape === true) out.shape = true;
+  return out;
 }
 
 export function normaliseDoc(raw: unknown): InkDoc {

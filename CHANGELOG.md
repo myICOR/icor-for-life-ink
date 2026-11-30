@@ -2,6 +2,21 @@
 
 All notable changes to ICOR Ink. Versions follow [Semantic Versioning](https://semver.org/).
 
+## [1.1.0] - 2026-11-30
+
+### Added
+- **To text**, bottom left (Tom, 2026-11-30): the page, or what the lasso holds, is read by your own AI through ICOR AI Chat (its lead bot) and shown right in Ink as typed text you can copy. The text is also kept in the note under `## AI Expansion`, marked as the AI's reading with its day. On request only; your ink is never changed. Needs ICOR AI Chat with your AI set up, and internet.
+- **Three ink types**: pen (pressure and tilt, as before), pencil (thinner, see-through, with grain; tilt shades) and ink, a fountain pen (thin to thick with pressure, tapered starts and ends). Keys P, N and I.
+- **A colour picker** beside the four colours that follow the theme: any colour, from the system's own picker (on the iPad too). A picked colour stays the same in light and dark, and stays on its swatch for next time.
+- **Shape converter**: draw a rough line, circle, ellipse, rectangle or triangle and hold the pen still for half a second at the end: it snaps to a clean shape, drawn as an even line. Undo brings your rough stroke back. Handwriting held still stays handwriting.
+
+### Changed
+- The bottom-left switch between pen and eraser is gone (it stood in for the Pencil's double-tap, which iPadOS keeps for native apps); To text takes its place.
+- The ink file keeps each stroke's type and colour; a pencil stroke carries its own grain filter and a clean shape is an SVG line, so the file still reads right without the plugin. Files from 1.0 open unchanged.
+
+### Fixed
+- Grid in the paper menu has an icon again (the one it used is not in Obsidian's icon set).
+
 ## [1.0.0] - 2026-11-30
 
 The first public release, under the PolyForm Shield License 1.0.0 (see `LICENSE`).

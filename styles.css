@@ -494,31 +494,75 @@
   box-shadow: 0 0 0 1px var(--ik-border, var(--background-modifier-border));
 }
 
-/* the thumb switch: pen and the tool before it, a tap target where the hand that holds a tablet rests (the Pencil's
-   double-tap and squeeze reach native apps only) */
-.icor-ink .icor-ink__thumb.ik-icon-btn {
+/* To text, bottom left: the handwriting read by the person's own AI and shown as typed text */
+.icor-ink .icor-ink__totext.ik-btn {
   position: absolute;
   left: 16px;
   bottom: 16px;
-  display: none;
-  width: 48px;
-  height: 48px;
+  gap: 8px;
+  min-height: 44px;
+  padding: 0 16px;
   border-radius: var(--ik-r-panel, var(--radius-l));
-  /* a floating thing, like the toolbar: the kit's icon button alone is see-through */
   background: var(--ik-float-bg, var(--background-primary));
   box-shadow: var(--ik-float, var(--shadow-s)), inset 0 0 0 1px var(--ik-border, var(--background-modifier-border));
   color: var(--ik-text, var(--text-normal));
+  font-size: var(--ik-t-ui, 13.5px);
 }
 
-.icor-ink .icor-ink__thumb.ik-icon-btn.is-shown {
+.icor-ink__totext-icon {
   display: inline-flex;
-  align-items: center;
-  justify-content: center;
 }
 
-.icor-ink .icor-ink__thumb.ik-icon-btn svg {
+.icor-ink .icor-ink__totext-icon svg {
   width: 20px;
   height: 20px;
+}
+
+/* the typed text, in a panel above the button: selectable, the one place in Ink with text to copy */
+.icor-ink__text {
+  position: absolute;
+  left: 16px;
+  bottom: 72px;
+  width: min(420px, calc(100% - 32px));
+  max-height: 50%;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px 16px;
+  overflow: auto;
+  -webkit-user-select: text;
+}
+
+.icor-ink__text-head,
+.icor-ink__text-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.icor-ink__text-body {
+  white-space: pre-wrap;
+  font-size: var(--ik-t-read, 15px);
+  line-height: 1.5;
+  color: var(--ik-text, var(--text-normal));
+}
+
+/* the system colour picker, opened from the More colours swatch */
+.icor-ink__picker {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.icor-ink__swatch.is-picked {
+  background: var(--icor-ink-picked);
+}
+
+.icor-ink__swatch.is-rainbow {
+  background: conic-gradient(var(--color-red), var(--color-yellow), var(--color-green), var(--color-cyan), var(--color-blue), var(--color-purple), var(--color-red));
 }
 
 /* on a phone, a tablet or any touch screen every control is at least 44 points, the size a finger hits */

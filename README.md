@@ -15,9 +15,15 @@ Part of the [ICOR for Life](https://myicor.com) suite.
   screen of paper under your last line. A **canvas**: pan and zoom without end.
 - **Paper, per note.** Blank, lines, grid or dots, with its line height, grid
   size or dot spacing. A default for new notes in the settings.
-- **A pen that feels pressure** (the Apple Pencil on Obsidian for iPad; a mouse
-  or trackpad on the desktop), three widths, four colours, an eraser, a lasso
-  to move or delete, undo and redo.
+- **Pen, pencil and ink.** A pen that feels pressure (the Apple Pencil on
+  Obsidian for iPad; a mouse or trackpad on the desktop), a pencil with grain,
+  and ink like a fountain pen; three widths, four colours that follow the theme
+  and a picker for any other, an eraser, a lasso to move or delete, undo and
+  redo.
+- **Shapes.** Draw a rough line, circle, rectangle or triangle and hold the pen
+  still at the end: it snaps to a clean shape.
+- **To text.** The page, or what the lasso holds, read by your own AI (with
+  ICOR AI Chat) and shown right there as typed text.
 - **iPad first, with the Apple Pencil.** Pressure, tilt (laid flat it shades
   broader), every point it reports and the ones it predicts, so the ink keeps
   up with the tip, and hover on the iPads that have it.
@@ -41,7 +47,7 @@ lands in `01 Inbox/` and opens in Ink. Open it again from anywhere and it
 opens in Ink; the note icon in its header shows it as a note (its properties
 and `## AI Expansion`), the pen icon brings it back.
 
-Keys in Ink: P pen, E eraser, L lasso, ⌘Z undo, ⇧⌘Z redo, Delete removes what
+Keys in Ink: P pen, N pencil, I ink, E eraser, L lasso, ⌘Z undo, ⇧⌘Z redo, Delete removes what
 the lasso holds, Space and drag pans, ⌘ and scroll (or a pinch) zooms.
 
 ## The files
@@ -75,14 +81,16 @@ Without the plugin, the note is still a note that shows your drawing.
 
 - **Writes** a new note and its SVG when you start one; the SVG as you write;
   the note's properties when you change its paper or process it; a PNG of the
-  ink beside the SVG when you choose Read with AI; one embed line at the end of
+  ink beside the SVG when you choose Read with AI or To text; the typed text
+  To text brings back, under `## AI Expansion`; one embed line at the end of
   a note you link the ink into, and a new note when you choose to type it up in
   one. Archive moves the note with Obsidian's own rename, so links follow.
 - **Never** changes an SVG that is not an Ink file, and never deletes a note.
-- **Read with AI** hands the note to ICOR AI Chat, a plugin of its own, and
-  only when you press it.
+- **Read with AI** and **To text** hand the note to ICOR AI Chat, a plugin of
+  its own, and only when you press them; the picture goes to the AI you set up
+  there.
 
-**It makes no network connection and starts no process.**
+**Ink itself makes no network connection and starts no process.**
 
 ## Good to know
 

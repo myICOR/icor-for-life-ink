@@ -5,8 +5,8 @@
  * What Obsidian for iPad can reach, through WebKit's pointer events: the Pencil's pressure, its tilt (altitude and
  * azimuth, or tiltX/tiltY), its coalesced and predicted points, and its hover on the iPads that have it (a pen move
  * with no button down). What it cannot: the Pencil's double-tap and squeeze, which iPadOS gives native apps only. Ink
- * offers the tool switch as a tap target instead (the thumb switch), and two- and three-finger taps for undo and redo,
- * the way note apps on the iPad do. Android tablets with a stylus and Windows pens arrive as the same pointer events;
+ * offers two- and three-finger taps for undo and redo, the way note apps on the iPad do, and To text where a native
+ * app would put its own handwriting tools. Android tablets with a stylus and Windows pens arrive as the same pointer events;
  * their eraser end (buttons bit 32) and barrel button (bit 2) erase while held. */
 
 export type Tool = 'pen' | 'eraser' | 'lasso';
@@ -56,10 +56,4 @@ export function tapAction(t: Tap): 'undo' | 'redo' | null {
   if (t.fingers === 2) return 'undo';
   if (t.fingers === 3) return 'redo';
   return null;
-}
-
-/** The thumb switch: back and forth between the pen and the tool used before it. */
-export function switchTool(current: Tool, previous: Tool): Tool {
-  if (current !== 'pen') return 'pen';
-  return previous === 'pen' ? 'eraser' : previous;
 }

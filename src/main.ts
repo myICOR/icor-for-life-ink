@@ -9,7 +9,7 @@
 import { MarkdownView, Menu, Notice, Plugin, TFile, TFolder, normalizePath } from 'obsidian';
 import type { WorkspaceLeaf } from 'obsidian';
 import { emptyDoc } from './model';
-import { NOTE_LABEL, TYPE, aiPrompt, day, noteBase, noteText, withContext } from './note';
+import { NOTE_LABEL, TYPE, aiPrompt, day, noteBase, noteText, transcribePrompt, withAiText, withContext } from './note';
 import { NotePicker } from './picker';
 import { renderPng } from './render';
 import { DEFAULT_SETTINGS, InkSettingTab, normaliseSettings } from './settings';
@@ -21,7 +21,12 @@ const CHAT_PLUGIN = 'icor-for-life-chat';
 const PEN_SEEN = 'icor-ink-pen-seen';
 
 /** ICOR AI Chat's stable way in (its session, 2026-11-30): a fresh chat that sends `handover` once, as the first message. */
-interface ChatPlugin { openChat(resumeSessionId?: string, provider?: string, opts?: { handover?: string }): Promise<void> }
+interface ChatPlugin {
+  openChat(resumeSessionId?: string, provider?: string, opts?: { handover?: string }): Promise<void>;
+  /** sends a message into a bot's own chat and resolves with its answer */
+  relayToBot?(id: string, message: string): Promise<string>;
+  bots?: { lead?: { id: string; name?: string } | null };
+}
 
 export default class InkPlugin extends Plugin {
   override settings: InkSettings = { ...DEFAULT_SETTINGS };
@@ -64,6 +69,7 @@ export default class InkPlugin extends Plugin {
     onInk('redo', 'Redo', (v) => v.redo());
     onInk('open-beside', 'Open a note beside this handwritten note', (v) => this.openBeside(v));
     onInk('read-with-ai', 'Read this handwritten note with AI', (v) => this.readWithAI(v));
+    onInk('to-text', 'Convert the handwriting to typed text', (v) => this.toText(v));
     onInk('link-as-context', 'Link this handwritten note as context', (v) => this.linkAsContext(v));
     onInk('archive', 'Archive this handwritten note', (v) => this.archive(v));
 
@@ -272,6 +278,45 @@ export default class InkPlugin extends Plugin {
     }
   }
 
+  /** The ink as a PNG beside its SVG, for an AI to read: the whole page, or only `strokes`. */
+  private async writePng(note: TFile, ink: TFile | null, png: ArrayBuffer): Promise<string> {
+    const folder = ink?.parent?.path ?? this.settings.inkFolder;
+    await this.ensureFolder(folder);
+    const pngPath = normalizePath(`${folder}/${(ink?.basename ?? note.basename)}.png`);
+    const have = this.app.vault.getAbstractFileByPath(pngPath);
+    if (have instanceof TFile) await this.app.vault.modifyBinary(have, png);
+    else await this.app.vault.createBinary(pngPath, png);
+    return pngPath;
+  }
+
+  /** To text (Tom, 2026-11-30): the page, or what the lasso holds, read by the person's own AI (the lead bot in ICOR AI
+   *  Chat) and shown right in Ink as typed text, then kept under ## AI Expansion as the AI's reading. On request
+   *  only; the picture goes to the AI the person set up there. The ink is never changed. */
+  async toText(view: InkView): Promise<void> {
+    const note = view.file;
+    if (!note) return;
+    const chat = this.chatPlugin();
+    const lead = chat?.bots?.lead ?? null;
+    if (!chat || !chat.relayToBot || !lead) {
+      view.showText({ error: chat ? 'To text needs a lead bot in ICOR AI Chat (its Bots tab).' : 'To text reads your handwriting with your own AI, through ICOR AI Chat. Turn ICOR AI Chat on and set up your AI there.' });
+      return;
+    }
+    const { doc, ink } = await view.current();
+    const strokes = view.targetStrokes();
+    if (!strokes.length) { view.showText({ error: 'Nothing is written on this page yet.' }); return; }
+    view.showText({ reading: true });
+    try {
+      const pngPath = await this.writePng(note, ink, await renderPng(doc, strokes));
+      const typed = (await chat.relayToBot(lead.id, transcribePrompt(pngPath))).trim();
+      if (!typed) throw new Error('the AI sent back no text');
+      const when = day(new Date());
+      await this.app.vault.process(note, (text) => withAiText(text, typed, when));
+      view.showText({ text: typed, note: `Read by ${lead.name ?? 'your AI'}, kept under AI Expansion` });
+    } catch (e) {
+      view.showText({ error: `Your AI could not read it: ${e instanceof Error ? e.message : String(e)}` });
+    }
+  }
+
   /** By AI, on request only: the ink as a PNG beside its SVG, handed to ICOR AI Chat with the skill to follow. */
   async readWithAI(view: InkView): Promise<void> {
     const note = view.file;
@@ -283,13 +328,7 @@ export default class InkPlugin extends Plugin {
     const { doc, ink } = await view.current();
     if (!doc.strokes.length) { new Notice('Nothing is written on this note yet.'); return; }
     try {
-      const png = await renderPng(doc);
-      const folder = ink?.parent?.path ?? this.settings.inkFolder;
-      await this.ensureFolder(folder);
-      const pngPath = normalizePath(`${folder}/${(ink?.basename ?? note.basename)}.png`);
-      const have = this.app.vault.getAbstractFileByPath(pngPath);
-      if (have instanceof TFile) await this.app.vault.modifyBinary(have, png);
-      else await this.app.vault.createBinary(pngPath, png);
+      const pngPath = await this.writePng(note, ink, await renderPng(doc));
       const chat = this.chatPlugin();
       if (!chat) { new Notice('ICOR AI Chat is not loaded. Turn it on, or ask your AI to follow the skill process-handwriting on this note.'); return; }
       await chat.openChat(undefined, undefined, { handover: aiPrompt(note.path, pngPath) });
