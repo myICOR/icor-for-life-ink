@@ -2,6 +2,12 @@
 
 All notable changes to ICOR Ink. Versions follow [Semantic Versioning](https://semver.org/).
 
+## [1.13.0] - 2026-12-01
+
+### Added
+
+- **Write on a PDF.** In a notebook's paper menu, *Write on a PDF…* picks a PDF from the vault: its pages become the notebook's pages, one under the other with a band between them and the page number at the bottom, drawn with Obsidian's own PDF.js, sharp at any zoom. Your ink is kept in the note's ink file as always; the PDF is only read, never changed. The ink file remembers the PDF and its pages' sizes, so its picture is page-shaped even on a device the PDF has not reached yet (where Ink says so). *Back to plain pages* or a page size leaves the PDF. The file's picture shows your ink, not the PDF's pages (an SVG cannot show a PDF).
+
 ## [1.9.0] - 2026-12-01
 
 What no handwriting app outside the vault can do (Tom: "a deep Obsidian integration and therefore a real use case to use the plugin over external tools").

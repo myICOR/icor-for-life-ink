@@ -7,16 +7,18 @@
  *
  * Two canvases: the paper and the saved ink below, the stroke being drawn (and the lasso) above, so a new stroke never
  * redraws the page. Each saved stroke's Path2D is kept, and only strokes in view are painted. */
-import { FileView, Menu, Notice, Platform, TFile, parseYaml, setIcon } from 'obsidian';
+import { FileView, Menu, Notice, Platform, TFile, loadPdfJs, parseYaml, setIcon } from 'obsidian';
 import type { WorkspaceLeaf } from 'obsidian';
 import { boxesMeet, hitsStroke, inBox, lassoSelect, strokeBox, unionBox } from './geometry';
 import type { Box } from './geometry';
 import { History, apply as applyStep, removeStep } from './history';
 import type { Step } from './history';
-import { COLOURS, DEFAULT_PEN_STYLE, inkLinks, INK_HEX, INK_HEX_ON_DARK, PAGE_SIZES, PAPER_COLOURS, PAPER_HEX, UNITS_PER_MM, inMm, isColour, pageCount, pageHeight, HIGHLIGHT_COLOURS, HIGHLIGHT_WIDTHS, PAPERS, WIDTHS, drawnAsLine, emptyDoc, pencilAlpha, plainInk, isMode, isPaper, isPicked, newId, paperSize, picked, roundPts } from './model';
+import { COLOURS, DEFAULT_PEN_STYLE, inkLinks, pdfTops, INK_HEX, INK_HEX_ON_DARK, PAGE_SIZES, PAPER_COLOURS, PAPER_HEX, UNITS_PER_MM, inMm, isColour, pageCount, pageHeight, HIGHLIGHT_COLOURS, HIGHLIGHT_WIDTHS, PAPERS, WIDTHS, drawnAsLine, emptyDoc, pencilAlpha, plainInk, isMode, isPaper, isPicked, newId, paperSize, picked, roundPts } from './model';
 import type { Colour, InkDoc, Mode, PageSize, Paper, PaperColour, PenKind, Stroke, StrokeColour } from './model';
 import { cutPieces, thinLine } from './erase';
-import { closed, geomPts, insideGeom, moveVertex, snapGeom, snapLine, snapPoint, vertexAt, vertices } from './geom';
+import { PdfPicker } from './picker';
+import { guide } from './guides';
+import { adjustHeld, closed, geomPts, insideGeom, moveVertex, snapGeom, snapLine, snapPoint, vertexAt, vertices } from './geom';
 import type { Geom } from './geom';
 import { copies, dragScale, handleAt, isLoop, loopOf, onStroke, oppositeCorner, recoloured, rewidthed, rotated, scaled, snapAngle } from './transform';
 import { isScribble, scribbleTargets, straighten } from './scribble';
@@ -32,6 +34,12 @@ import { HIGHLIGHT_ALPHA, SHAPE_FILL_ALPHA, fromSvg, toSvg } from './svg';
 import type InkPlugin from './main';
 
 export const VIEW_INK = 'icor-for-life-ink';
+
+/** The little of PDF.js that Ink uses (1.13.0): Obsidian ships it and loadPdfJs hands it over. */
+interface PdfViewport { width: number; height: number }
+interface PdfPage { getViewport(o: { scale: number }): PdfViewport; render(o: { canvasContext: CanvasRenderingContext2D; viewport: PdfViewport }): { promise: Promise<void> } }
+interface PdfDoc { numPages: number; getPage(n: number): Promise<PdfPage>; destroy?(): Promise<void> }
+interface PdfLib { getDocument(o: { data: Uint8Array }): { promise: Promise<PdfDoc> } }
 
 /** A shape without its fill. */
 function plainFill(s: Stroke): Stroke {
@@ -125,12 +133,26 @@ export class InkView extends FileView {
   private spaceDown = false;
 
   /** the stroke being drawn; `rough` is set once it has snapped to a shape, and keeps the stroke as drawn */
-  private drawing: { id: number; stroke: Stroke; rough?: Stroke } | null = null;
+  /** the stroke being drawn; once it has snapped to a shape, `rough` keeps it as drawn, and `held` the shape as it
+   *  snapped and where the pen was, so moving the pen still holding adjusts it (1.11.0) */
+  private drawing: { id: number; stroke: Stroke; rough?: Stroke; held?: { geom: Geom; at: [number, number] } } | null = null;
   /** an eraser gesture: whole strokes taken (`ids`), or, cutting, the path so far, the strokes it cut (`hit`, as they
    *  were) and what is left of each (`pieces`) */
   private erasing: { id: number; ids: Set<string>; path: number[]; hit: Map<string, { stroke: Stroke; at: number }>; pieces: Map<string, { stroke: Stroke; path: Path2D }[]> } | null = null;
   private lasso: { id: number; loop: number[]; x: number; y: number } | null = null;
   private moving: { id: number; x: number; y: number; dx: number; dy: number } | null = null;
+  /** the writing magnifier (1.12.0): the box on the page that the pane at the bottom shows enlarged, where the next
+   *  line starts, and the pointer writing in the pane right now */
+  private mag: { x: number; y: number; w: number; h: number; left: number } | null = null;
+  private magPane!: HTMLElement;
+  private magCanvas!: HTMLCanvasElement;
+  private magPointer: number | null = null;
+  /** the element a pointer went down on, so its moves keep coming there */
+  private inputEl: HTMLElement | null = null;
+  /** the PDF the notebook is written on (1.13.0): its pages drawn at the current zoom, as they come */
+  private pdf: { path: string; doc: PdfDoc | null; pages: Map<number, { w: number; canvas: HTMLCanvasElement }>; busy: Set<number> } | null = null;
+  /** the alignment guides while a selection moves (1.11.0) */
+  private guides: { gx: number | null; gy: number | null } | null = null;
   private selection = new Set<string>();
   /** a corner or the rotate handle being dragged: the selection as it was, and as it would be now (1.5.0) */
   private transform: { id: number; kind: 'scale' | 'rotate'; corner: number; box: Box; from: Stroke[]; to: Stroke[]; paths: Map<string, Path2D>; start: number } | null = null;
@@ -184,6 +206,20 @@ export class InkView extends FileView {
     this.selBar = root.createDiv({ cls: 'icor-ink__selbar ik-float', attr: { role: 'toolbar', 'aria-label': 'Selection' } });
     this.pageEl = root.createDiv({ cls: 'icor-ink__pages ik-meta ik-float' });
     this.pageEl.hide();
+    // the writing magnifier (1.12.0): write large in the pane, it lands small on the page
+    this.magPane = root.createDiv({ cls: 'icor-ink__mag', attr: { role: 'region', 'aria-label': 'Writing magnifier' } });
+    this.magCanvas = this.magPane.createEl('canvas', { cls: 'icor-ink__magcanvas' });
+    const magBar = this.magPane.createDiv({ cls: 'icor-ink__magbar ik-float' });
+    const magBtn = (icon: string, label: string, run: () => void) => {
+      const b = magBar.createEl('button', { cls: 'ik-icon-btn', attr: { type: 'button', 'aria-label': label } });
+      setIcon(b, icon);
+      b.addEventListener('click', run);
+    };
+    magBtn('arrow-left', 'Move the magnifier back', () => this.stepMag(-1));
+    magBtn('arrow-right', 'Move the magnifier on', () => this.stepMag(1));
+    magBtn('corner-down-left', 'Next line', () => this.newMagLine());
+    magBtn('x', 'Close the magnifier', () => this.toggleMag(false));
+    this.magPane.hide();
     this.buildSelBar();
 
     this.addAction('file-text', 'Open as note', () => void this.plugin.openAsNote(this.leaf));
@@ -264,6 +300,7 @@ export class InkView extends FileView {
     }
     this.synced = this.doc.strokes.slice();
     this.noteLinks = inkLinks(this.doc.strokes).sort().join('\n');
+    void this.loadPdf();
     this.lastWritten = text;
     this.takeProps(fm);
     this.rebuildCache();
@@ -512,6 +549,7 @@ export class InkView extends FileView {
     iconBtn(edits, 'undo-2', 'Undo', () => this.undo(), { disabled: !this.history.canUndo });
     iconBtn(edits, 'redo-2', 'Redo', () => this.redo(), { disabled: !this.history.canRedo });
     iconBtn(edits, 'notebook-tabs', 'Paper', (ev) => this.paperMenu(ev));
+    iconBtn(edits, 'zoom-in', 'Writing magnifier (M)', () => this.toggleMag(!this.mag), { pressed: !!this.mag });
 
     const end = bar.createDiv({ cls: 'icor-ink__end' });
     const process = end.createEl('button', { cls: 'ik-btn ik-btn--sm ik-btn--marker', text: 'Process', attr: { type: 'button' } });
@@ -710,14 +748,17 @@ export class InkView extends FileView {
         .setSection('mode').onClick(() => void this.setPaper({ mode: m })));
     }
     for (const p of PAPERS) {
-      menu.addItem((i) => i.setTitle(PAPER_WORDS[p]).setIcon({ blank: 'square', lines: 'rows-3', grid: 'layout-grid', dots: 'grip' }[p])
+      menu.addItem((i) => i.setTitle(PAPER_WORDS[p]).setIcon({ blank: 'square', lines: 'rows-3', grid: 'layout-grid', dots: 'grip', margin: 'text', cornell: 'layout-panel-left', isometric: 'triangle', music: 'music' }[p])
         .setChecked(this.doc.paper === p).setSection('paper').onClick(() => void this.setPaper({ paper: p })));
     }
     const sizeWord = this.doc.paper === 'grid' ? 'Grid size' : this.doc.paper === 'dots' ? 'Dot spacing' : 'Line height';
     if (this.doc.mode === 'notebook') {
       // pages (1.8.0): one endless page, or sheets one after another with a fresh one always waiting at the end
       menu.addItem((i) => i.setTitle('One endless page').setIcon('scroll').setChecked(!this.doc.page).setSection('pages').onClick(() => this.setSheet({ page: null })));
-      for (const ps of PAGE_SIZES) menu.addItem((i) => i.setTitle(PAGE_WORDS[ps]).setIcon('file').setChecked(this.doc.page === ps).setSection('pages').onClick(() => this.setSheet({ page: ps })));
+      for (const ps of PAGE_SIZES) menu.addItem((i) => i.setTitle(PAGE_WORDS[ps]).setIcon('file').setChecked(this.doc.page === ps && !this.doc.pdf).setSection('pages').onClick(() => { if (this.doc.pdf) this.dropPdf(); this.setSheet({ page: ps }); }));
+      // a PDF from the vault as the pages (1.13.0)
+      menu.addItem((i) => i.setTitle(this.doc.pdf ? `On ${this.doc.pdf.replace(/^.*\//, '')}` : 'Write on a PDF…').setIcon('file-text').setChecked(!!this.doc.pdf).setSection('pages').onClick(() => this.choosePdf()));
+      if (this.doc.pdf) menu.addItem((i) => i.setTitle('Back to plain pages').setIcon('file-x').setSection('pages').onClick(() => this.dropPdf()));
     }
     menu.addItem((i) => i.setTitle('Paper follows the theme').setIcon('sun-moon').setChecked(!this.doc.paperColour).setSection('colour').onClick(() => this.setSheet({ paperColour: null })));
     for (const pc of PAPER_COLOURS) menu.addItem((i) => i.setTitle(PAPER_COLOUR_WORDS[pc]).setIcon(pc === 'dark' ? 'moon' : 'sun').setChecked(this.doc.paperColour === pc).setSection('colour').onClick(() => this.setSheet({ paperColour: pc })));
@@ -900,6 +941,7 @@ export class InkView extends FileView {
     }
     if (!this.fitted) this.fit();
     else this.clamp();
+    this.sizeMag();
     this.paint();
   }
 
@@ -927,7 +969,8 @@ export class InkView extends FileView {
     else this.cam.x = Math.min(this.doc.width + PAD - viewW, Math.max(-PAD, this.cam.x));
     const ph = pageHeight(this.doc);
     // with pages, down to the end of the empty page after the last one written on
-    const bottom = ph ? Math.max(viewH, pageCount(this.inkBottom(), ph) * ph + PAD) : notebookHeight(this.inkBottom(), viewH, this.doc.size);
+    const pdfEnd = this.doc.pdf && this.doc.pdfHeights?.length ? pdfTops(this.doc.pdfHeights).end : 0;
+    const bottom = pdfEnd ? Math.max(viewH, pdfEnd + PAD, this.inkBottom() + PAD) : ph ? Math.max(viewH, pageCount(this.inkBottom(), ph) * ph + PAD) : notebookHeight(this.inkBottom(), viewH, this.doc.size);
     this.cam.y = Math.min(bottom - viewH, Math.max(-PAD / z, this.cam.y));
   }
 
@@ -938,6 +981,12 @@ export class InkView extends FileView {
   }
 
   private toPage(clientX: number, clientY: number): { x: number; y: number } {
+    // in the magnifier (or a stroke begun there): its box, enlarged to the pane (1.12.0)
+    if (this.mag && this.magCanvas) {
+      const mr = this.magCanvas.getBoundingClientRect();
+      const inPane = mr.width > 0 && clientX >= mr.left && clientX <= mr.right && clientY >= mr.top && clientY <= mr.bottom;
+      if (this.magPointer !== null || inPane) { const k = mr.width / this.mag.w; return { x: this.mag.x + (clientX - mr.left) / k, y: this.mag.y + (clientY - mr.top) / k }; }
+    }
     const r = this.stage.getBoundingClientRect();
     return { x: (clientX - r.left) / this.cam.z + this.cam.x, y: (clientY - r.top) / this.cam.z + this.cam.y };
   }
@@ -957,7 +1006,17 @@ export class InkView extends FileView {
   /* ---------------------------------------------------------------- input */
 
   private wireInput() {
-    const el = this.live;
+    for (const el of [this.live, this.magCanvas]) this.wireCanvas(el);
+    this.stage.addEventListener('keydown', (e) => this.key(e));
+    // the space bar is heard wherever the focus is while this view is the active one (after a toolbar tap the focus is
+    // on no element, and a focused button would take the space as a click), so holding it always grabs the page
+    this.registerDomEvent(window, 'keydown', (e) => this.windowKey(e, true), { capture: true });
+    this.registerDomEvent(window, 'keyup', (e) => this.windowKey(e, false), { capture: true });
+    this.registerDomEvent(window, 'blur', () => this.setSpace(false));
+  }
+
+  /** A canvas that takes the pen: the page's own, and the magnifier's (1.12.0). */
+  private wireCanvas(el: HTMLElement) {
     el.addEventListener('pointerdown', (e) => this.down(e));
     el.addEventListener('pointermove', (e) => this.move(e));
     el.addEventListener('pointerup', (e) => this.up(e));
@@ -972,21 +1031,17 @@ export class InkView extends FileView {
     for (const type of ['touchstart', 'touchmove', 'touchend'] as const) {
       el.addEventListener(type, (e) => { e.stopPropagation(); if (type === 'touchmove') e.preventDefault(); }, { passive: false });
     }
-    this.stage.addEventListener('keydown', (e) => this.key(e));
-    // the space bar is heard wherever the focus is while this view is the active one (after a toolbar tap the focus is
-    // on no element, and a focused button would take the space as a click), so holding it always grabs the page
-    this.registerDomEvent(window, 'keydown', (e) => this.windowKey(e, true), { capture: true });
-    this.registerDomEvent(window, 'keyup', (e) => this.windowKey(e, false), { capture: true });
-    this.registerDomEvent(window, 'blur', () => this.setSpace(false));
   }
 
   /** Keeps a pointer's moves coming here when it leaves the paper. A pointer the browser does not know (a synthetic
    *  one) cannot be captured, and that must not stop the stroke. */
   private capture(id: number) {
-    try { this.live.setPointerCapture(id); } catch { /* not an active pointer */ }
+    try { (this.inputEl ?? this.live).setPointerCapture(id); } catch { /* not an active pointer */ }
   }
 
   private down(e: PointerEvent) {
+    this.inputEl = e.currentTarget instanceof HTMLElement ? e.currentTarget : this.live;
+    if (this.inputEl === this.magCanvas && e.pointerType !== 'touch') this.magPointer = e.pointerId;
     this.stage.focus({ preventScroll: true });
     this.dropChip();
     this.lastAt = this.toPage(e.clientX, e.clientY);
@@ -1137,8 +1192,18 @@ export class InkView extends FileView {
       return;
     }
     if (this.drawing && this.drawing.id === e.pointerId) {
-      // once snapped to a shape, the shape stays until the pen lifts
-      if (this.drawing.rough) return;
+      // once snapped to a shape, moving the pen still holding adjusts it (1.11.0): a line's end follows; any other shape
+      // grows, shrinks and turns about its middle
+      if (this.drawing.rough) {
+        const h = this.drawing.held;
+        if (h) {
+          const p = this.toPage(e.clientX, e.clientY);
+          const geom = adjustHeld(h.geom, h.at, [p.x, p.y]);
+          this.drawing.stroke = { ...this.drawing.stroke, geom, pts: geomPts(geom) };
+          this.paintLive();
+        }
+        return;
+      }
       if (!this.holdAt || Math.hypot(e.clientX - this.holdAt.x, e.clientY - this.holdAt.y) > HOLD_SLACK) this.armHold(e.clientX, e.clientY);
       for (const ev of all) {
         const p = this.toPage(ev.clientX, ev.clientY);
@@ -1170,8 +1235,20 @@ export class InkView extends FileView {
     }
     if (this.moving && this.moving.id === e.pointerId) {
       const p = this.toPage(e.clientX, e.clientY);
-      this.moving.dx = p.x - this.moving.x;
-      this.moving.dy = p.y - this.moving.y;
+      let dx = p.x - this.moving.x, dy = p.y - this.moving.y;
+      // alignment guides (1.11.0): the selection's edges and middle snap to other ink and the page's middle
+      const box = unionBox(this.selected());
+      if (box) {
+        const z = this.cam.z, view = { x: this.cam.x, y: this.cam.y, w: this.size.w / z, h: this.size.h / z };
+        const others: Box[] = [];
+        for (const c of this.cache.values()) if (!this.selection.has(c.stroke.id) && boxesMeet(c.box, view)) others.push(c.box);
+        const xs = this.doc.mode === 'notebook' ? [this.doc.width / 2] : [];
+        const g = guide(box, dx, dy, others.slice(0, 400), xs, [], 5 / z);
+        dx = g.dx; dy = g.dy;
+        this.guides = g.gx !== null || g.gy !== null ? { gx: g.gx, gy: g.gy } : null;
+      }
+      this.moving.dx = dx;
+      this.moving.dy = dy;
       this.paint();
       return;
     }
@@ -1183,6 +1260,11 @@ export class InkView extends FileView {
   }
 
   private up(e: PointerEvent, cancelled = false) {
+    const fromMag = this.magPointer === e.pointerId;
+    try { this.upInner(e, cancelled, fromMag); } finally { if (fromMag) this.magPointer = null; }
+  }
+
+  private upInner(e: PointerEvent, cancelled: boolean, fromMag: boolean) {
     if (e.pointerType === 'touch') this.tapUp(e, cancelled);
     if (this.touches.has(e.pointerId)) {
       this.touches.delete(e.pointerId);
@@ -1193,7 +1275,13 @@ export class InkView extends FileView {
       this.panning = null;
       this.cursor();
       // a tap with the hand on linked ink opens its note (1.9.0): the hand is for reading
-      if (Math.hypot(e.clientX - pn.x, e.clientY - pn.y) < 5) { const p = this.toPage(e.clientX, e.clientY); this.openLink(this.linkAt(p.x, p.y)); }
+      if (Math.hypot(e.clientX - pn.x, e.clientY - pn.y) < 5) {
+        const p = this.toPage(e.clientX, e.clientY);
+        const link = this.linkAt(p.x, p.y);
+        if (link) this.openLink(link);
+        // with the magnifier open, a tap with the hand puts its box there (1.12.0)
+        else if (this.mag) { this.mag.x = p.x; this.mag.y = p.y - this.mag.h / 2; this.mag.left = this.doc.mode === 'notebook' ? this.mag.left : p.x; this.paint(); }
+      }
       return;
     }
     if (this.drawing?.id === e.pointerId) {
@@ -1217,6 +1305,8 @@ export class InkView extends FileView {
           const held = stroke.kind !== 'highlighter' && this.plugin.settings.circleSelect && isLoop(stroke.pts) ? lassoSelect(this.doc.strokes, loopOf(stroke.pts)) : [];
           const kept = { ...stroke, pts: roundPts(stroke.kind === 'highlighter' ? thinLine(stroke.pts) : stroke.pts) };
           this.commit({ kind: 'add', strokes: [kept] });
+          // written in the magnifier near its right edge: the box moves on, as a typewriter does (1.12.0)
+          if (fromMag) this.advanceMag(kept);
           if (held.length) this.offerLoop(kept, held);
         }
       }
@@ -1270,6 +1360,7 @@ export class InkView extends FileView {
     if (this.moving?.id === e.pointerId) {
       const { dx, dy } = this.moving;
       this.moving = null;
+      this.guides = null;
       if (Math.abs(dx) + Math.abs(dy) > 0.5) this.commit({ kind: 'move', ids: [...this.selection], dx: Math.round(dx * 10) / 10, dy: Math.round(dy * 10) / 10 });
       else this.paint();
     }
@@ -1365,6 +1456,7 @@ export class InkView extends FileView {
     if (mod || e.altKey) return;
     if ((e.key === 'Delete' || e.key === 'Backspace') && this.selection.size) { e.preventDefault(); this.deleteSelection(); return; }
     if (e.key === 'Escape' && this.selection.size) { this.selection.clear(); this.paint(); return; }
+    if (k === 'm') { this.toggleMag(!this.mag); return; }
     if (k === 'p') { this.kind = 'pen'; this.setTool('pen'); }
     else if (k === 'n') { this.kind = 'pencil'; this.setTool('pen'); }
     else if (k === 'i') { this.kind = 'ink'; this.setTool('pen'); }
@@ -1449,9 +1541,204 @@ export class InkView extends FileView {
     // corners snap to other shapes and, on grid or dot paper, to the paper; a closed shape gets its fill (1.6.0)
     const geom = this.snapShape(shape.geom, null);
     d.stroke = { ...d.stroke, id: newId(), pts: geomPts(geom), pen: true, shape: true, geom };
+    const end = d.rough.pts;
+    d.held = { geom, at: [end[end.length - 3] ?? 0, end[end.length - 2] ?? 0] };
     if (closed(geom) && this.plugin.settings.fillShapes) d.stroke.fill = true;
     this.predicted = [];
     this.paintLive();
+  }
+
+  /* ---------------------------------------------------------------- a PDF as paper (1.13.0) */
+
+  /** Opens the notebook's PDF with Obsidian's own PDF.js, and measures its pages the first time. */
+  private async loadPdf(): Promise<void> {
+    const path = this.doc.mode === 'notebook' ? this.doc.pdf : undefined;
+    if (!path) { void this.pdf?.doc?.destroy?.(); this.pdf = null; return; }
+    if (this.pdf?.path === path) return;
+    void this.pdf?.doc?.destroy?.();
+    const state: NonNullable<InkView['pdf']> = { path, doc: null, pages: new Map(), busy: new Set() };
+    this.pdf = state;
+    const file = this.app.vault.getAbstractFileByPath(path);
+    if (!(file instanceof TFile)) { this.setStatus('The PDF is not on this device yet'); this.paint(); return; }
+    try {
+      const lib = (await loadPdfJs()) as PdfLib;
+      const doc = await lib.getDocument({ data: new Uint8Array(await this.app.vault.readBinary(file)) }).promise;
+      if (this.pdf !== state) { void doc.destroy?.(); return; }
+      state.doc = doc;
+      if (this.doc.pdfHeights?.length !== doc.numPages) {
+        const heights: number[] = [];
+        for (let i = 1; i <= doc.numPages; i++) { const vp = (await doc.getPage(i)).getViewport({ scale: 1 }); heights.push(Math.round((this.doc.width * vp.height) / vp.width)); }
+        this.doc.pdfHeights = heights;
+        this.schedule();
+      }
+      this.clamp();
+      this.paint();
+    } catch (e) {
+      new Notice(`The PDF could not be opened: ${e instanceof Error ? e.message : String(e)}`);
+    }
+  }
+
+  /** A PDF page drawn sharply at the current zoom: the picture made before while a sharper one is made. */
+  private pdfPage(i: number): HTMLCanvasElement | null {
+    const p = this.pdf;
+    if (!p?.doc) return null;
+    const want = Math.min(2400, Math.round(this.doc.width * this.cam.z * (window.devicePixelRatio || 1)));
+    const have = p.pages.get(i);
+    if ((!have || have.w < want * 0.7) && !p.busy.has(i)) {
+      p.busy.add(i);
+      const doc = p.doc;
+      void (async () => {
+        try {
+          const page = await doc.getPage(i + 1);
+          const vp = page.getViewport({ scale: want / page.getViewport({ scale: 1 }).width });
+          const c = createEl('canvas');
+          c.width = Math.round(vp.width);
+          c.height = Math.round(vp.height);
+          const ctx = c.getContext('2d');
+          if (ctx) { await page.render({ canvasContext: ctx, viewport: vp }).promise; p.pages.set(i, { w: c.width, canvas: c }); }
+        } catch { /* a page that will not draw stays blank */ } finally {
+          p.busy.delete(i);
+          this.paint();
+        }
+      })();
+    }
+    return have?.canvas ?? null;
+  }
+
+  /** Write on a PDF: the notebook's pages become the PDF's. */
+  private choosePdf() {
+    new PdfPicker(this.app, (file) => {
+      this.doc.mode = 'notebook';
+      this.doc.pdf = file.path;
+      delete this.doc.pdfHeights;
+      delete this.doc.page;
+      void this.loadPdf();
+      this.schedule();
+    }).open();
+  }
+
+  private dropPdf() {
+    delete this.doc.pdf;
+    delete this.doc.pdfHeights;
+    void this.loadPdf();
+    this.clamp();
+    this.paint();
+    this.schedule();
+  }
+
+  /* ---------------------------------------------------------------- the writing magnifier (1.12.0) */
+
+  /** Opens or closes the magnifier: a pane at the bottom that shows a box of the page enlarged, about two lines tall,
+   *  starting where the view is. */
+  private toggleMag(on: boolean) {
+    if (!on) {
+      this.mag = null;
+      this.magPane.hide();
+      this.contentEl.removeClass('has-mag');
+      this.drawBar();
+      this.paint();
+      return;
+    }
+    const paneH = Math.round(Math.max(140, Math.min(this.size.h * 0.38, 280)));
+    this.contentEl.addClass('has-mag');
+    this.contentEl.setCssProps({ '--icor-ink-mag-h': `${paneH}px` });
+    this.magPane.show();
+    const paneW = this.magPane.getBoundingClientRect().width || this.size.w;
+    const h = Math.max(this.doc.size * 2, 40), w = h * (paneW / paneH);
+    const notebook = this.doc.mode === 'notebook';
+    const left = notebook ? Math.round(this.doc.width * 0.06) : this.cam.x + 24 / this.cam.z;
+    const step = this.doc.size;
+    const y = Math.round((this.cam.y + (this.size.h * 0.2) / this.cam.z) / step) * step - step * 0.5;
+    this.mag = { x: left, y, w: Math.min(w, notebook ? this.doc.width - left : w), h, left };
+    this.sizeMag();
+    this.drawBar();
+    this.paint();
+  }
+
+  private sizeMag() {
+    if (!this.mag) return;
+    const r = this.magCanvas.getBoundingClientRect(), dpr = window.devicePixelRatio || 1;
+    this.magCanvas.width = Math.max(1, Math.round(r.width * dpr));
+    this.magCanvas.height = Math.max(1, Math.round(r.height * dpr));
+    // the box keeps the pane's shape
+    if (r.height > 0) this.mag.w = this.mag.h * (r.width / r.height);
+  }
+
+  /** After a stroke in the pane: once the writing reaches the last quarter of the box, the box moves on by half. */
+  private advanceMag(s: Stroke) {
+    const m = this.mag;
+    if (!m) return;
+    let right = -Infinity;
+    for (let i = 0; i < s.pts.length; i += 3) right = Math.max(right, s.pts[i] ?? 0);
+    if (right > m.x + m.w * 0.75) this.stepMag(1);
+  }
+
+  /** The box half a width on (1) or back (-1); past the page's right edge, to the next line. */
+  private stepMag(dir: number) {
+    const m = this.mag;
+    if (!m) return;
+    m.x += dir * m.w * 0.5;
+    if (this.doc.mode === 'notebook' && m.x + m.w * 0.5 > this.doc.width) { this.newMagLine(); return; }
+    if (m.x < m.left) m.x = m.left;
+    this.keepMagInView();
+    this.paint();
+  }
+
+  /** The box back to the left, one line down: a ruled line on lined paper, most of the box's height otherwise. */
+  private newMagLine() {
+    const m = this.mag;
+    if (!m) return;
+    m.x = m.left;
+    const ruled = this.doc.paper === 'lines' || this.doc.paper === 'margin' || this.doc.paper === 'cornell';
+    m.y += ruled ? this.doc.size : m.h * 0.75;
+    this.keepMagInView();
+    this.paint();
+  }
+
+  /** Scrolls the page so the box stays in sight above the pane. */
+  private keepMagInView() {
+    const m = this.mag;
+    if (!m) return;
+    const z = this.cam.z, paneH = this.magPane.getBoundingClientRect().height || 0;
+    const visibleH = (this.size.h - paneH) / z;
+    if (m.y < this.cam.y || m.y + m.h > this.cam.y + visibleH) this.cam.y = m.y - visibleH * 0.4;
+    if (this.doc.mode !== 'notebook' && (m.x < this.cam.x || m.x + m.w > this.cam.x + this.size.w / z)) this.cam.x = m.x - 24 / z;
+    this.clamp();
+  }
+
+  /** The pane: the box of the page enlarged, with its paper, its ink and the stroke being written. */
+  private paintMag() {
+    const m = this.mag;
+    if (!m || !this.magCanvas) return;
+    const c = this.magCanvas, ctx = c.getContext('2d');
+    if (!ctx) return;
+    const k = c.width / m.w;
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.clearRect(0, 0, c.width, c.height);
+    ctx.setTransform(k, 0, 0, k, -m.x * k, -m.y * k);
+    const t = this.colours();
+    const own = this.doc.paperColour ? PAPER_HEX[this.doc.paperColour] : null;
+    ctx.fillStyle = own?.page ?? t.page;
+    ctx.fillRect(m.x, m.y, m.w, m.h);
+    const dpr = window.devicePixelRatio || 1, z = k / dpr;
+    const marks = paperMarks(this.doc.paper, this.doc.size, { x: m.x, y: m.y, w: m.w, h: m.h }, z, m.x, m.x + m.w, this.doc.mode === 'notebook' ? { width: this.doc.width, pageH: pageHeight(this.doc) } : null);
+    ctx.fillStyle = own?.line ?? t.line;
+    for (const y of marks.rows) ctx.fillRect(m.x, y - 0.5 / z, m.w, 1 / z);
+    for (const x of marks.cols) ctx.fillRect(x - 0.5 / z, m.y, 1 / z, m.h);
+    // where the box will move on: the last quarter, faintly marked
+    ctx.fillStyle = t.link;
+    ctx.globalAlpha = 0.07;
+    ctx.fillRect(m.x + m.w * 0.75, m.y, m.w * 0.25, m.h);
+    ctx.globalAlpha = 1;
+    const box = { x: m.x, y: m.y, w: m.w, h: m.h };
+    for (const under of [true, false]) for (const cc of this.cache.values()) {
+      if ((cc.stroke.kind === 'highlighter') !== under || !boxesMeet(cc.box, box)) continue;
+      this.inkStyle(ctx, cc.stroke);
+      this.inkDraw(ctx, cc.stroke, cc.path);
+    }
+    if (this.drawing) { const st = this.drawing.stroke; this.inkStyle(ctx, st); this.inkDraw(ctx, st, new Path2D(drawPath(st, false))); }
+    ctx.globalAlpha = 1;
+    ctx.globalCompositeOperation = 'source-over';
   }
 
   /** What a shape's corners may snap to: other shapes' corners and ends, and the paper's grid. */
@@ -1671,12 +1958,43 @@ export class InkView extends FileView {
       const end = ph ? pages * ph : view.y + view.h;
       ctx.fillRect(0, Math.max(view.y, ph ? 0 : -PAD / 2), this.doc.width, Math.max(0, Math.min(end, view.y + view.h) - Math.max(view.y, ph ? 0 : -PAD / 2)));
     }
-    const marks = paperMarks(this.doc.paper, this.doc.size, view, z, notebook ? 0 : view.x, notebook ? this.doc.width : view.x + view.w);
+    const pdfH = notebook && this.doc.pdf && this.doc.pdfHeights?.length ? this.doc.pdfHeights : null;
+    if (pdfH) {
+      // the PDF's pages, each drawn at the notebook's width, with a band of the desk between them (1.13.0)
+      const { tops, end } = pdfTops(pdfH);
+      ctx.fillStyle = t.desk;
+      ctx.fillRect(0, end, this.doc.width, Math.max(0, view.y + view.h - end));
+      pdfH.forEach((h, i) => {
+        const top = tops[i] ?? 0;
+        if (top > view.y + view.h || top + h < view.y) return;
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(0, top, this.doc.width, h);
+        const img = this.pdfPage(i);
+        if (img) ctx.drawImage(img, 0, top, this.doc.width, h);
+        ctx.fillStyle = t.desk;
+        ctx.fillRect(0, top + h - 3 / z, this.doc.width, 6 / z);
+      });
+      const mid = this.cam.y + view.h / 2;
+      const at = tops.findIndex((tp, i) => mid >= tp && mid < tp + (pdfH[i] ?? 0));
+      this.pageEl.setText(`Page ${at < 0 ? pdfH.length : at + 1} of ${pdfH.length}`);
+      this.pageEl.show();
+    }
+    const marks = pdfH ? { rows: [], cols: [], dots: [], segs: [], accent: [] } : paperMarks(this.doc.paper, this.doc.size, view, z, notebook ? 0 : view.x, notebook ? this.doc.width : view.x + view.w, notebook ? { width: this.doc.width, pageH: ph } : null);
     const hair = 1 / z;
     ctx.fillStyle = own?.line ?? t.line;
     const xl = notebook ? Math.max(0, view.x) : view.x, xr = notebook ? Math.min(this.doc.width, view.x + view.w) : view.x + view.w;
     for (const y of marks.rows) ctx.fillRect(xl, y - hair / 2, xr - xl, hair);
     for (const x of marks.cols) ctx.fillRect(x - hair / 2, Math.max(view.y, notebook ? 0 : view.y), hair, view.h);
+    // isometric lines and the paper's accent lines: a margin, Cornell's cue column and summary line (1.10.0)
+    if (marks.segs.length || marks.accent.length) {
+      ctx.lineWidth = hair;
+      const seg = (list: number[]) => { ctx.beginPath(); for (let i = 0; i < list.length; i += 4) { ctx.moveTo(list[i] ?? 0, list[i + 1] ?? 0); ctx.lineTo(list[i + 2] ?? 0, list[i + 3] ?? 0); } ctx.stroke(); };
+      ctx.strokeStyle = own?.line ?? t.line;
+      seg(marks.segs);
+      ctx.strokeStyle = 'rgba(217, 63, 63, 0.42)';
+      ctx.lineWidth = 1.5 * hair;
+      seg(marks.accent);
+    }
     ctx.fillStyle = own?.dot ?? t.dot;
     const r = Math.max(1, 1.2 / z);
     for (let i = 0; i < marks.dots.length; i += 2) {
@@ -1685,7 +2003,7 @@ export class InkView extends FileView {
       ctx.fill();
     }
 
-    if (ph) {
+    if (ph && !pdfH) {
       // page breaks: a narrow band of the desk between sheets (1.8.0)
       ctx.fillStyle = t.desk;
       const gap = 6 / z;
@@ -1693,7 +2011,7 @@ export class InkView extends FileView {
       const mid = (this.cam.y + view.h / 2) / ph;
       this.pageEl.setText(`Page ${Math.min(pages, Math.max(1, Math.floor(mid) + 1))} of ${pages}`);
       this.pageEl.show();
-    } else this.pageEl?.hide();
+    } else if (!pdfH) this.pageEl?.hide();
     const erased = this.erasing?.ids;
     const cut = this.erasing?.pieces;
     const mv = this.moving;
@@ -1739,6 +2057,14 @@ export class InkView extends FileView {
         ctx.setLineDash([]);
         ctx.fillText(`↗ ${link.replace(/^.*\//, '')}`, b.x + b.w + 6 / z, b.y + b.h + 3 / z);
       }
+    }
+    if (this.guides && mv) {
+      ctx.strokeStyle = t.link;
+      ctx.lineWidth = 1 / z;
+      ctx.beginPath();
+      if (this.guides.gx !== null) { ctx.moveTo(this.guides.gx, view.y); ctx.lineTo(this.guides.gx, view.y + view.h); }
+      if (this.guides.gy !== null) { ctx.moveTo(view.x, this.guides.gy); ctx.lineTo(view.x + view.w, this.guides.gy); }
+      ctx.stroke();
     }
     const shapeSel = this.transform || mv ? null : (this.reshaping?.to ?? this.selectedShape());
     if (shapeSel?.geom) {
@@ -1808,6 +2134,14 @@ export class InkView extends FileView {
       ctx.arc(this.hover.x, this.hover.y, Math.max((hl ? this.plugin.settings.highlightWidth : this.width) / 2, 1.5 / this.cam.z), 0, Math.PI * 2);
       ctx.fill();
       ctx.globalAlpha = 1;
+    }
+    if (this.mag) {
+      // the magnifier's box on the page
+      const m = this.mag;
+      ctx.strokeStyle = t.link;
+      ctx.lineWidth = 1.5 / this.cam.z;
+      ctx.strokeRect(m.x, m.y, m.w, m.h);
+      this.paintMag();
     }
     if (this.hover && this.tool === 'eraser') {
       ctx.beginPath();

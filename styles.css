@@ -792,3 +792,38 @@
   padding: 4px 10px;
   pointer-events: none;
 }
+
+/* the writing magnifier (1.12.0): a pane docked at the bottom, the box of the page enlarged */
+.icor-ink__mag {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: var(--icor-ink-mag-h, 220px);
+  z-index: 3;
+  border-top: 1px solid var(--ik-border, var(--background-modifier-border));
+  background: var(--icor-ink-desk, var(--background-secondary));
+}
+
+.icor-ink__magcanvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  touch-action: none;
+  cursor: crosshair;
+}
+
+.icor-ink__magbar {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  display: flex;
+  gap: 2px;
+  padding: 2px;
+}
+
+/* the floating buttons stay above the pane while it is open */
+.icor-ink.has-mag .icor-ink__totext,
+.icor-ink.has-mag .icor-ink__pages {
+  bottom: calc(var(--icor-ink-mag-h, 220px) + 12px);
+}

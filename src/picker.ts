@@ -40,3 +40,23 @@ export class NotePicker extends FuzzySuggestModal<TFile | null> {
     void this.opts.onPick(item);
   }
 }
+
+/** A PDF in the vault, to write on (1.13.0). */
+export class PdfPicker extends FuzzySuggestModal<TFile> {
+  constructor(app: App, private onPick: (file: TFile) => void) {
+    super(app);
+    this.setPlaceholder('Pick the file to write on');
+  }
+
+  getItems(): TFile[] {
+    return this.app.vault.getFiles().filter((f) => f.extension.toLowerCase() === 'pdf').sort((a, b) => b.stat.mtime - a.stat.mtime);
+  }
+
+  getItemText(item: TFile): string {
+    return item.path;
+  }
+
+  onChooseItem(item: TFile): void {
+    this.onPick(item);
+  }
+}
