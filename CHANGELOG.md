@@ -2,6 +2,16 @@
 
 All notable changes to ICOR Ink. Versions follow [Semantic Versioning](https://semver.org/).
 
+## [1.3.1] - 2026-12-01
+
+### Added
+
+- **What reading handwriting costs, and limits of Ink's own** (Tom: "whenever we add API tokens for AI access, we need an easy to access usage information, and token costs indicator + usage limits that are independent of what is set on the provider's monthly limits"). Every reading with your key records its tokens and what they cost, from a price table read from Anthropic's, Google's and OpenAI's own pricing pages, in `usage.jsonl` in Ink's plugin folder. Under the typed text, To text shows what the page cost (usually a hundredth of a cent or less) and today's and the month's spend against your limits. **Reading handwriting** in the settings shows the same, with the month's readings and tokens, and a **daily** and a **monthly spending limit** in dollars for this device: $2 and $20 by default, the same as ICOR AI Chat, and 0 turns one off. Ink checks them before each reading and says, once one is reached, that it starts again tomorrow or next month or where to raise it. A model Ink has no price for is refused while a limit is on, because a limit that cannot count is no limit.
+
+### Changed
+
+- **Your subscription comes first** (Tom: "if a subscription is connected, it needs to be always the preferred access instead of API access whenever possible"). On a computer where ICOR AI Chat 1.0.5 or newer finds Claude Code or Codex signed in, To text asks AI Chat's lead bot, which opens the picture there on your subscription, even when a key is set; the key is for your phone and tablet and for a computer without one. The settings say which applies on this computer.
+
 ## [1.2.1] - 2026-12-01
 
 ### Fixed

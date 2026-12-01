@@ -4,17 +4,24 @@
  * context or archive it.
  *
  * What it touches: the notes it makes, the SVG and PNG beside each, a note's properties when you change its paper or
- * process it, and the end of a note you link it into (one embed line). It makes no network connection; Read with AI
- * hands the note to ICOR AI Chat, which is its own plugin with its own settings. */
-import { MarkdownView, Menu, Notice, Plugin, TFile, TFolder, normalizePath } from 'obsidian';
+ * process it, and the end of a note you link it into (one embed line). Its one network request is To text's: a
+ * picture of the page to the AI the person chose, with their own key (see reader.ts), counted against the spending
+ * limits in usage.ts and recorded in usage.jsonl in Ink's own folder. Read with AI hands the note to ICOR AI Chat,
+ * which is its own plugin with its own settings. */
+import { MarkdownView, Menu, Notice, Platform, Plugin, TFile, TFolder, arrayBufferToBase64, normalizePath, requestUrl } from 'obsidian';
 import type { WorkspaceLeaf } from 'obsidian';
+import { CHAT_ENGINE_KEY, WAIT_MS, aiSeesPictures, subscriptionFound, within } from './ask';
 import { emptyDoc } from './model';
 import { NOTE_LABEL, TYPE, aiPrompt, day, noteBase, noteText, transcribePrompt, withAiText, withContext } from './note';
 import { NotePicker } from './picker';
+import { PROVIDER, readAnswer, readRequest } from './reader';
+import type { Provider } from './reader';
 import { renderPng } from './render';
 import { DEFAULT_SETTINGS, InkSettingTab, normaliseSettings } from './settings';
 import type { InkSettings } from './settings';
 import { toSvg } from './svg';
+import { LIMITS_KEY, checkLimits, isPriced, limitsOn, normaliseLimits, parseUsage, readingLine, spendFrom, spendLine, tokensOf, unpricedModelMessage, usageRow } from './usage';
+import type { SpendLimits, UsageRow } from './usage';
 import { InkView, VIEW_INK } from './view';
 
 const CHAT_PLUGIN = 'icor-for-life-chat';
@@ -26,6 +33,11 @@ interface ChatPlugin {
   /** sends a message into a bot's own chat and resolves with its answer */
   relayToBot?(id: string, message: string): Promise<string>;
   bots?: { lead?: { id: string; name?: string } | null };
+  /** whether the AI it talks to on this device can see a picture, when it says so itself */
+  canSeeImages?(): boolean;
+  /** 1.0.5: the subscription runtimes found on this computer, and whether each is signed in (see ask.ts) */
+  detectedProviders?(): Array<{ id: string }>;
+  detections?: Record<string, { signedIn?: boolean } | undefined>;
 }
 
 export default class InkPlugin extends Plugin {
@@ -100,6 +112,54 @@ export default class InkPlugin extends Plugin {
 
   async saveSettings(): Promise<void> {
     await this.saveData(this.settings);
+  }
+
+  /* ------------------------------------------------------------- what To text costs (1.3.1, see usage.ts) */
+
+  /** This device's spending limits for reading with a key. */
+  limits(): SpendLimits {
+    return normaliseLimits(this.app.loadLocalStorage(LIMITS_KEY));
+  }
+
+  setLimits(l: SpendLimits): void {
+    this.app.saveLocalStorage(LIMITS_KEY, normaliseLimits(l));
+  }
+
+  private usageCache: UsageRow[] | null = null;
+
+  private get usagePath(): string {
+    return normalizePath(`${this.manifest.dir ?? `${this.app.vault.configDir}/plugins/${this.manifest.id}`}/usage.jsonl`);
+  }
+
+  /** Every reading with a key on this device, from usage.jsonl. */
+  async usageRows(): Promise<UsageRow[]> {
+    if (this.usageCache) return this.usageCache;
+    try {
+      const a = this.app.vault.adapter;
+      this.usageCache = (await a.exists(this.usagePath)) ? parseUsage(await a.read(this.usagePath)) : [];
+    } catch {
+      this.usageCache = [];
+    }
+    return this.usageCache;
+  }
+
+  private async recordUsage(row: UsageRow): Promise<void> {
+    const rows = await this.usageRows();
+    rows.push(row);
+    try {
+      const a = this.app.vault.adapter;
+      const line = `${JSON.stringify(row)}\n`;
+      if (await a.exists(this.usagePath)) await a.append(this.usagePath, line);
+      else await a.write(this.usagePath, line);
+    } catch (e) {
+      console.warn('[icor-for-life-ink] could not record what To text cost', e);
+    }
+  }
+
+  /** Whether ICOR AI Chat found a subscription on this computer that To text can read through. */
+  subscriptionHere(): boolean {
+    const chat = this.chatPlugin();
+    return !!chat?.relayToBot && !!chat.bots?.lead && subscriptionFound(chat, Platform.isDesktopApp);
   }
 
   isHandwriting(file: TFile): boolean {
@@ -289,32 +349,93 @@ export default class InkPlugin extends Plugin {
     return pngPath;
   }
 
-  /** To text (Tom, 2026-11-30): the page, or what the lasso holds, read by the person's own AI (the lead bot in ICOR AI
-   *  Chat) and shown right in Ink as typed text, then kept under ## AI Expansion as the AI's reading. On request
-   *  only; the picture goes to the AI the person set up there. The ink is never changed. */
+  /** To text (Tom, 2026-11-30): the page, or what the lasso holds, read by an AI and shown right in Ink as typed text,
+   *  then kept under ## AI Expansion as the AI's reading. On request only; the ink is never changed. Since 1.3.0 (Tom:
+   *  "it needs to work stand alone") Ink asks the AI itself, with the person's own key from Obsidian's keychain. Since
+   *  1.3.1 a subscription comes first: on a computer where ICOR AI Chat found Claude Code or Codex, its lead bot reads
+   *  the picture there and nothing is spent from a key. A key's reading is checked against this device's spending limits
+   *  before it goes out, and what it cost is recorded and shown. Without a key, on a computer where ICOR AI Chat can
+   *  show its AI a picture, the lead bot reads it as before. */
   async toText(view: InkView): Promise<void> {
     const note = view.file;
     if (!note) return;
     const chat = this.chatPlugin();
     const lead = chat?.bots?.lead ?? null;
-    if (!chat || !chat.relayToBot || !lead) {
-      view.showText({ error: chat ? 'To text needs a lead bot in ICOR AI Chat (its Bots tab).' : 'To text reads your handwriting with your own AI, through ICOR AI Chat. Turn ICOR AI Chat on and set up your AI there.' });
+    const canRelay = !!chat?.relayToBot && !!lead;
+    const viaSubscription = canRelay && subscriptionFound(chat, Platform.isDesktopApp);
+    const own = viaSubscription ? null : this.ownReader();
+    const viaChat = viaSubscription || (!own && canRelay && aiSeesPictures({
+      mobile: Platform.isMobile,
+      stored: this.app.loadLocalStorage(CHAT_ENGINE_KEY),
+      // not chat.canSeeImages(): that says a picture attached in the chat reaches the AI, but a relay carries text only,
+      // with the picture's path, and only an engine that can open a file as a picture reads it (not the own-key one)
+      says: undefined,
+    }));
+    if (!own && !viaChat) {
+      view.showText({ error: `To text reads your handwriting with your own AI key: add a key for Claude, Gemini or GPT in Ink's settings, under Reading handwriting.${this.settings.readKeys[this.settings.readWith] ? ` The key named "${this.settings.readKeys[this.settings.readWith]}" is not in this device's keychain yet.` : ''}` });
       return;
     }
     const { doc, ink } = await view.current();
     const strokes = view.targetStrokes();
     if (!strokes.length) { view.showText({ error: 'Nothing is written on this page yet.' }); return; }
+    // the limits hold before anything is spent: an unpriced model cannot be counted, so it is refused while one is on
+    const limits = this.limits();
+    if (own) {
+      if (limitsOn(limits) && !isPriced(own.provider, own.model)) { view.showText({ error: unpricedModelMessage(own.model) }); return; }
+      const verdict = checkLimits(spendFrom(await this.usageRows()), limits);
+      if (!verdict.ok) { view.showText({ error: verdict.message }); return; }
+    }
+    const run = ++view.readRun;
     view.showText({ reading: true });
+    const who = own ? PROVIDER[own.provider].name : (lead?.name ?? 'your AI');
+    let spent: UsageRow | null = null;
     try {
-      const pngPath = await this.writePng(note, ink, await renderPng(doc, strokes));
-      const typed = (await chat.relayToBot(lead.id, transcribePrompt(pngPath))).trim();
+      const png = await renderPng(doc, strokes);
+      let asked: Promise<string>;
+      if (own) {
+        const req = readRequest(own.provider, own.model, own.key, arrayBufferToBase64(png), transcribePrompt(null));
+        asked = requestUrl({ url: req.url, method: 'POST', headers: req.headers, body: req.body, throw: false }).then(async (r) => {
+          let json: unknown = null;
+          try { json = r.json; } catch { json = null; }
+          // recorded whatever the answer: tokens the provider counted are billed even when no text came back
+          const used = tokensOf(own.provider, json);
+          if (used) { spent = usageRow(own.provider, own.model, used, Date.now()); await this.recordUsage(spent); }
+          return readAnswer(own.provider, r.status, json);
+        });
+      } else {
+        const pngPath = await this.writePng(note, ink, png);
+        asked = chat!.relayToBot!(lead!.id, transcribePrompt(pngPath));
+      }
+      const typed = (await within(asked, WAIT_MS, `${who} did not answer within ${WAIT_MS / 60000} minutes.`, window)).trim();
+      if (view.readRun !== run) return;
       if (!typed) throw new Error('the AI sent back no text');
       const when = day(new Date());
       await this.app.vault.process(note, (text) => withAiText(text, typed, when));
-      view.showText({ text: typed, note: `Read by ${lead.name ?? 'your AI'}, kept under AI Expansion` });
+      view.showText({ text: typed, note: `Read by ${who}, kept under AI Expansion`, cost: await this.costLines(spent, viaSubscription, limits) });
     } catch (e) {
-      view.showText({ error: `Your AI could not read it: ${e instanceof Error ? e.message : String(e)}` });
+      if (view.readRun !== run) return;
+      view.showText({ error: `It could not be read: ${e instanceof Error ? e.message : String(e)}`, cost: spent ? await this.costLines(spent, false, limits) : undefined });
     }
+  }
+
+  /** Under a reading: what it cost and where today and the month stand, or that the subscription paid for it. */
+  private async costLines(row: UsageRow | null, viaSubscription: boolean, limits: SpendLimits): Promise<string[]> {
+    if (viaSubscription) return ['Through your subscription in ICOR AI Chat: nothing spent from your key.'];
+    if (!row) return [];
+    const spend = spendFrom(await this.usageRows());
+    const verdict = checkLimits(spend, limits);
+    return [readingLine(row), spendLine(spend, limits), ...(verdict.ok && verdict.warning ? [verdict.warning] : [])];
+  }
+
+  /** The AI chosen in the settings, when its key is in this device's keychain. */
+  private ownReader(): { provider: Provider; model: string; key: string } | null {
+    const provider = this.settings.readWith;
+    const id = this.settings.readKeys[provider];
+    const store = (this.app as unknown as { secretStorage?: { getSecret?(id: string): string | null } }).secretStorage;
+    if (!id || typeof store?.getSecret !== 'function') return null;
+    const key = (store.getSecret(id) ?? '').trim();
+    if (!key) return null;
+    return { provider, model: this.settings.readModels[provider] || PROVIDER[provider].model, key };
   }
 
   /** By AI, on request only: the ink as a PNG beside its SVG, handed to ICOR AI Chat with the skill to follow. */

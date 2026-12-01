@@ -86,6 +86,8 @@ export class InkView extends FileView {
   private kind: Kind = 'pen';
   private width: number = WIDTHS[1];
   private toText: HTMLButtonElement | null = null;
+  /** which To text request is the current one: a new request or Close moves it on, so a late answer is dropped */
+  readRun = 0;
   private textPanel: HTMLElement | null = null;
   private grains = new Map<string, CanvasPattern>();
   /** the shape converter: when the pen is held still this long at the end of a stroke, the stroke becomes a shape */
@@ -468,7 +470,7 @@ export class InkView extends FileView {
   }
 
   /** The text To text brought back, in a panel over the page: selectable, with Copy; `null` closes it. */
-  showText(state: { reading: true } | { text: string; note: string } | { error: string } | null) {
+  showText(state: { reading: true } | { text: string; note: string; cost?: string[] } | { error: string; cost?: string[] } | null) {
     this.textPanel?.remove();
     this.textPanel = null;
     if (this.toText) this.toText.disabled = !!state && 'reading' in state;
@@ -479,14 +481,21 @@ export class InkView extends FileView {
     head.createSpan({ cls: 'ik-section-head', text: 'reading' in state ? 'Reading your handwriting…' : 'error' in state ? 'Could not read it' : 'Typed text' });
     const close = head.createEl('button', { cls: 'ik-icon-btn', attr: { type: 'button', 'aria-label': 'Close' } });
     setIcon(close, 'x');
-    close.addEventListener('click', () => this.showText(null));
+    close.addEventListener('click', () => { if ('reading' in state) this.readRun++; this.showText(null); });
     if ('reading' in state) { panel.createDiv({ cls: 'ik-skel ik-skel--line' }); panel.createDiv({ cls: 'ik-skel ik-skel--line' }); return; }
-    if ('error' in state) { panel.createDiv({ cls: 'icor-ink__text-body', text: state.error }); return; }
+    // what a reading with a key cost, and today and the month against the limits (1.3.1)
+    const costs = (lines: string[] | undefined) => {
+      if (!lines?.length) return;
+      const box = panel.createDiv({ cls: 'icor-ink__text-cost' });
+      for (const line of lines) box.createDiv({ cls: 'ik-meta', text: line });
+    };
+    if ('error' in state) { panel.createDiv({ cls: 'icor-ink__text-body', text: state.error }); costs(state.cost); return; }
     panel.createDiv({ cls: 'icor-ink__text-body', text: state.text });
     const foot = panel.createDiv({ cls: 'icor-ink__text-foot' });
     foot.createSpan({ cls: 'ik-meta', text: state.note });
     const copy = foot.createEl('button', { cls: 'ik-btn ik-btn--sm', text: 'Copy', attr: { type: 'button' } });
     copy.addEventListener('click', () => { void navigator.clipboard.writeText(state.text).then(() => copy.setText('Copied')); });
+    costs(state.cost);
   }
 
   private setTool(t: Tool) {

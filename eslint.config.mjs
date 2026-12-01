@@ -23,7 +23,7 @@ export default defineConfig([
     plugins: { obsidianmd },
     rules: {
       'obsidianmd/ui/sentence-case': ['warn', {
-        brands: ['ICOR', 'Obsidian', 'Ink', 'AI Chat', 'Apple Pencil'],
+        brands: ['ICOR', 'Obsidian', 'Ink', 'AI Chat', 'Apple Pencil', 'Claude Code', 'Codex', 'To text'],
         acronyms: ['AI', 'PNG', 'SVG'],
       }],
     },

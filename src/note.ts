@@ -79,11 +79,11 @@ export function withAiText(text: string, typed: string, when: string): string {
 }
 
 /** What To text asks the AI: the words only, so they can be shown as typed text. */
-export function transcribePrompt(pngPath: string): string {
+export function transcribePrompt(pngPath: string | null): string {
   return [
-    `Transcribe the handwriting in this picture word for word: \`${pngPath}\`.`,
+    pngPath ? `Transcribe the handwriting in this picture word for word: \`${pngPath}\`.` : 'Transcribe the handwriting in this picture word for word.',
     'Keep its lines, its order and its language. Write a word you cannot read as [?] and a guess as [word?]. A drawing becomes one line in square brackets saying what it shows.',
-    'Reply with the text only: no introduction, no comment, no formatting around it. Do not change any file.',
+    pngPath ? 'Reply with the text only: no introduction, no comment, no formatting around it. Do not change any file.' : 'Reply with the text only: no introduction, no comment, no formatting around it.',
   ].join('\n');
 }
 
