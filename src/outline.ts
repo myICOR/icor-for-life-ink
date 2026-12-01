@@ -6,6 +6,8 @@ import type { Stroke } from './model';
 import { drawnAsLine } from './model';
 import { geomPath } from './geom';
 import { simplify } from './shapes';
+import type { Smoothed } from './smooth';
+import { smoothed } from './smooth';
 
 type Shape = Pick<Stroke, 'width' | 'pen' | 'pts'> & Partial<Pick<Stroke, 'kind' | 'shape' | 'geom' | 'ps' | 'sm' | 'nib' | 'tilt'>>;
 
@@ -77,38 +79,61 @@ export function nibOutline(s: Pick<Stroke, 'width' | 'pen' | 'pts'> & Partial<Pi
   return [...left, ...right.reverse()];
 }
 
-/** The outline polygon of a stroke's points, as [x, y] pairs. `last` is false while the pen is still down. `slim`
- *  drops the points that add nothing, for the file only (1.13.1, Tom: "while drawing the lines jitters, like if it's
- *  recalculating it's shape even if it's already drawn"): slimming looks at the whole stroke, so as it grows a slimmed
- *  outline keeps choosing other points and ink already drawn shifts. On screen the full outline never moves. */
-export function outlinePoints(s: Shape, last = true, slim = false): number[][] {
+/** How many ink points one piece of the outline holds. A stroke is outlined piece by piece, each piece sharing its
+ *  first point with the one before (1.15.0): a finished piece never changes again, so while the pen moves only the
+ *  last piece is worked out anew, and ink already drawn cannot shift. Where two pieces meet, their round ends lie
+ *  one inside the other, and the whole stroke is filled at once, so the join does not show. */
+export const PIECE = 32;
+
+/** The outline of a stroke as polygons of [x, y] pairs, one per piece. `last` is false while the pen is still down.
+ *  `slim` drops the outline points that add nothing, for the file only. `done` holds pieces worked out before (the
+ *  view keeps it for the stroke being drawn) and gets the finished ones added. */
+export function outlines(s: Shape, last = true, slim = false, done?: number[][][]): number[][][] {
   const keep = (pts: number[][]) => (slim ? lean(pts) : pts);
-  if (s.kind === 'ink' && !s.shape) return keep(nibOutline(s, last));
-  if (s.kind === 'pencil' && !s.shape && s.tilt?.some((t) => t > 0.02)) return keep(shadedPencil(s, last));
-  const input: number[][] = [];
-  for (let i = 0; i < s.pts.length; i += 3) input.push([s.pts[i] ?? 0, s.pts[i + 1] ?? 0, s.pts[i + 2] ?? 0.5]);
-  return keep(getStroke(input, options(s, last)));
+  if (s.kind === 'ink' && !s.shape) return [keep(nibOutline(s, last))];
+  if (s.shape) return [keep(getStroke(triples(s.pts), options(s, last)))];
+  const ink = smoothed(s, last);
+  const n = ink.pts.length / 3;
+  if (n === 0) return [];
+  const shade = s.kind === 'pencil' && ink.tilt?.some((t) => t > 0.02);
+  const out: number[][][] = [];
+  for (let k = 0, from = 0; from < n - 1 || k === 0; k++, from += PIECE) {
+    const to = Math.min(n - 1, from + PIECE);
+    const finished = to <= ink.fixed - 1 && to === from + PIECE;
+    const cached = finished ? done?.[k] : undefined;
+    if (cached) { out.push(keep(cached)); continue; }
+    const piece = shade ? shadedPiece(s, ink, from, to, finished || last) : getStroke(triples(ink.pts, from, to), { ...options(s, finished || last), streamline: 0, simulatePressure: false });
+    if (finished && done) done[k] = piece;
+    out.push(keep(piece));
+    if (to >= n - 1) break;
+  }
+  return out;
 }
 
-/** A pencil laid on its side (1.14.0): the line broadens with the tilt at each point, up to four times, and swells a
- *  little with pressure. perfect-freehand's width follows its pressure input exactly when thinning is 1, so each point's
- *  width goes in as that input, against the broadest point's. */
-function shadedPencil(s: Shape, last: boolean): number[][] {
-  const tilt = s.tilt ?? [];
-  const n = s.pts.length / 3;
-  const f: number[] = [];
-  for (let i = 0; i < n; i++) {
-    const t = tilt[i] ?? tilt[tilt.length - 1] ?? 0;
-    f.push((1 + 3 * t) * (0.85 + 0.3 * (s.pts[3 * i + 2] ?? 0.5)));
-  }
-  // against the broadest a point can be, never the broadest so far: perfect-freehand spaces its points by size x
-  // smoothing, so a scale that grew while writing would redraw the line behind the tip (the 1.13.1 jitter)
+/** All of a stroke's outline points in one list (for measuring; drawing uses outlines). */
+export function outlinePoints(s: Shape, last = true, slim = false): number[][] {
+  return outlines(s, last, slim).flat();
+}
+
+function triples(pts: number[], from = 0, to = pts.length / 3 - 1): number[][] {
+  const out: number[][] = [];
+  for (let i = from; i <= to; i++) out.push([pts[3 * i] ?? 0, pts[3 * i + 1] ?? 0, pts[3 * i + 2] ?? 0.5]);
+  return out;
+}
+
+/** A piece of a pencil laid on its side (1.14.0): the line broadens with the tilt at each point, up to four times,
+ *  and swells a little with pressure. perfect-freehand's width follows its pressure input exactly when thinning is 1,
+ *  so each point's width goes in as that input, against the broadest a point can be. */
+function shadedPiece(s: Shape, ink: Smoothed, from: number, to: number, last: boolean): number[][] {
+  const tilt = ink.tilt ?? [];
   const top = 4 * 1.15;
   const input: number[][] = [];
-  for (let i = 0; i < n; i++) input.push([s.pts[3 * i] ?? 0, s.pts[3 * i + 1] ?? 0, (f[i] ?? 1) / top]);
-  const smooth = (base: number, lo: number, hi: number) => (s.sm === undefined ? base : lo + (hi - lo) * s.sm);
+  for (let i = from; i <= to; i++) {
+    const f = (1 + 3 * (tilt[i] ?? 0)) * (0.85 + 0.3 * (ink.pts[3 * i + 2] ?? 0.5));
+    input.push([ink.pts[3 * i] ?? 0, ink.pts[3 * i + 1] ?? 0, f / top]);
+  }
   // radius = size x input: the pencil's usual radius (0.35 of its width) times each point's broadening
-  return getStroke(input, { size: s.width * 0.35 * top, thinning: 1, smoothing: smooth(0.6, 0.3, 0.9) * (0.7 / (0.35 * top)), streamline: smooth(0.3, 0.1, 0.7), simulatePressure: false, easing: (p: number) => p, last });
+  return getStroke(input, { size: s.width * 0.35 * top, thinning: 1, smoothing: 0.6 * (0.7 / (0.35 * top)), streamline: 0, simulatePressure: false, easing: (p: number) => p, last });
 }
 
 /** How far a leaner outline may stray from the full one, in page units: a fifth of a pixel at 1:1. */
@@ -150,8 +175,8 @@ export function pathFromOutline(points: number[][]): string {
   return d.trimEnd() + 'Z';
 }
 
-export function strokePath(s: Shape, last = true, slim = false): string {
-  return pathFromOutline(outlinePoints(s, last, slim));
+export function strokePath(s: Shape, last = true, slim = false, done?: number[][][]): string {
+  return outlines(s, last, slim, done).map(pathFromOutline).join('');
 }
 
 /** A clean shape's line itself (its centre), drawn as an even stroke of its width rather than as an outline, so a
@@ -164,7 +189,7 @@ export function centerline(s: Pick<Stroke, 'pts'>): string {
 }
 
 /** The path that draws a stroke: the outline of freehand ink, or the line of a clean shape or a highlight. */
-export function drawPath(s: Shape, last = true): string {
+export function drawPath(s: Shape, last = true, done?: number[][][]): string {
   if (s.geom) return geomPath(s.geom, s.width);
-  return drawnAsLine(s) ? centerline(s) : strokePath(s, last);
+  return drawnAsLine(s) ? centerline(s) : strokePath(s, last, false, done);
 }

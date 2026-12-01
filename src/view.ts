@@ -24,7 +24,8 @@ import { copies, dragScale, handleAt, isLoop, loopOf, onStroke, oppositeCorner, 
 import { isScribble, scribbleTargets, straighten } from './scribble';
 import { mergeStrokes } from './merge';
 import { recognise } from './shapes';
-import { altitudeOf, fingerDraws, inkPressure, pans, tapAction, tiltOf, toolFor } from './input';
+import { altitudeOf, fingerDraws, freshSamples, hasTilt, inkPressure, pans, tapAction, tiltOf, toolFor } from './input';
+import { repairSample } from './smooth';
 import type { Tool } from './input';
 import { isHandwritingNote, linkTarget } from './note';
 import { drawPath, strokePath } from './outline';
@@ -130,6 +131,9 @@ export class InkView extends FileView {
   private holdAt: { x: number; y: number } | null = null;
   /** the points the browser predicts the pen will reach next: drawn ahead of the stroke, never saved */
   private predicted: number[] = [];
+  /** the last stroke's pen samples as they came, for *Copy the last stroke's pen data* (1.15.0): what the iPad really
+   *  sends, so a broken line can be traced to its cause */
+  private penLog: number[][] = [];
   /** a multi-finger touch that may be a tap (undo, redo) */
   private tap: { start: number; fingers: number; moved: number; origin: Map<number, { x: number; y: number }> } | null = null;
   private spaceDown = false;
@@ -137,7 +141,7 @@ export class InkView extends FileView {
   /** the stroke being drawn; `rough` is set once it has snapped to a shape, and keeps the stroke as drawn */
   /** the stroke being drawn; once it has snapped to a shape, `rough` keeps it as drawn, and `held` the shape as it
    *  snapped and where the pen was, so moving the pen still holding adjusts it (1.11.0) */
-  private drawing: { id: number; stroke: Stroke; rough?: Stroke; held?: { geom: Geom; at: [number, number] } } | null = null;
+  private drawing: { id: number; stroke: Stroke; rough?: Stroke; held?: { geom: Geom; at: [number, number] }; pieces?: number[][][]; last?: { pressure: number; tilted: boolean; altitude: number }; at?: number } | null = null;
   /** an eraser gesture: whole strokes taken (`ids`), or, cutting, the path so far, the strokes it cut (`hit`, as they
    *  were) and what is left of each (`pieces`) */
   private erasing: { id: number; ids: Set<string>; path: number[]; hit: Map<string, { stroke: Stroke; at: number }>; pieces: Map<string, { stroke: Stroke; path: Path2D }[]> } | null = null;
@@ -1241,7 +1245,8 @@ export class InkView extends FileView {
     const hl = tool === 'highlighter';
     // the pencil keeps the pen's tilt per point, to shade with the side of the lead (1.14.0)
     const shades = !hl && this.kind === 'pencil' && e.pointerType === 'pen';
-    const pressure = inkPressure(e.pressure, altitudeOf(e), e.pointerType === 'pen', !shades);
+    const first = { pressure: e.pressure, tilted: hasTilt(e), altitude: altitudeOf(e) };
+    const pressure = inkPressure(first.pressure, first.altitude, e.pointerType === 'pen', !shades);
     this.predicted = [];
     const st = this.plugin.settings;
     const stroke: Stroke = { id: newId(), colour: hl ? st.highlightColour : this.colour, width: hl ? st.highlightWidth : this.width, pen: e.pointerType === 'pen', pts: [p.x, p.y, pressure] };
@@ -1253,9 +1258,10 @@ export class InkView extends FileView {
       if (style.ps !== DEFAULT_PEN_STYLE.ps) stroke.ps = style.ps;
       if (style.sm !== DEFAULT_PEN_STYLE.sm) stroke.sm = style.sm;
       if (this.kind === 'ink' && style.nib !== DEFAULT_PEN_STYLE.nib) stroke.nib = style.nib;
-      if (shades) stroke.tilt = [tiltOf(altitudeOf(e))];
+      if (shades) stroke.tilt = [tiltOf(first.altitude)];
     }
-    this.drawing = { id: e.pointerId, stroke };
+    this.penLog = [[0, e.timeStamp, e.clientX, e.clientY, e.pressure, e.tiltX ?? 0, e.tiltY ?? 0, e.altitudeAngle ?? -1]];
+    this.drawing = { id: e.pointerId, stroke, pieces: [], last: first.pressure > 0 ? first : { ...first, pressure: 0 } };
     this.armHold(e.clientX, e.clientY);
     this.paintLive();
   }
@@ -1322,19 +1328,34 @@ export class InkView extends FileView {
         return;
       }
       if (!this.holdAt || Math.hypot(e.clientX - this.holdAt.x, e.clientY - this.holdAt.y) > HOLD_SLACK) this.armHold(e.clientX, e.clientY);
-      const tilt = this.drawing.stroke.tilt;
-      for (const ev of all) {
+      const d = this.drawing;
+      const tilt = d.stroke.tilt;
+      // each sample made whole first: one without its pressure or tilt keeps the last real one (1.15.0)
+      const sample = (ev: PointerEvent) => {
+        const prev = d.last ?? null;
+        const fixed = repairSample(prev, ev.pressure, altitudeOf(ev), hasTilt(ev));
+        return { pressure: fixed.pressure, altitude: fixed.altitude, tilted: hasTilt(ev) || !!prev?.tilted };
+      };
+      if (this.penLog.length < 6000) {
+        // kind 1: the event itself, with how many coalesced and predicted samples it brought; kind 2: each coalesced one
+        this.penLog.push([1, e.timeStamp, e.clientX, e.clientY, e.pressure, e.tiltX ?? 0, e.tiltY ?? 0, e.altitudeAngle ?? -1, events.length, typeof e.getPredictedEvents === 'function' ? e.getPredictedEvents().length : -1]);
+        for (const ev of events) this.penLog.push([2, ev.timeStamp, ev.clientX, ev.clientY, ev.pressure, ev.tiltX ?? 0, ev.tiltY ?? 0, ev.altitudeAngle ?? -1]);
+      }
+      for (const ev of freshSamples(all, d.at ?? -Infinity)) {
+        d.at = ev.timeStamp;
         const p = this.toPage(ev.clientX, ev.clientY);
-        const alt = altitudeOf(ev);
-        this.drawing.stroke.pts.push(p.x, p.y, inkPressure(ev.pressure, alt, ev.pointerType === 'pen', !tilt));
-        if (tilt) tilt.push(tiltOf(alt));
+        const got = sample(ev);
+        if (ev.pointerType === 'pen') d.last = got;
+        d.stroke.pts.push(p.x, p.y, inkPressure(got.pressure, got.altitude, ev.pointerType === 'pen', !tilt));
+        if (tilt) tilt.push(tiltOf(got.altitude));
       }
       // where the pen is about to be, drawn ahead so the ink keeps up with the tip
       this.predicted = [];
       const ahead = typeof e.getPredictedEvents === 'function' ? e.getPredictedEvents() : [];
       for (const ev of ahead) {
         const p = this.toPage(ev.clientX, ev.clientY);
-        this.predicted.push(p.x, p.y, inkPressure(ev.pressure, altitudeOf(ev), ev.pointerType === 'pen', !tilt));
+        const got = sample(ev);
+        this.predicted.push(p.x, p.y, inkPressure(got.pressure, got.altitude, ev.pointerType === 'pen', !tilt));
       }
       this.paintLive();
       return;
@@ -2049,6 +2070,20 @@ export class InkView extends FileView {
     ctx.stroke(path);
   }
 
+  /** Copies the last stroke's pen samples as JSON (1.15.0): each row is [kind, time, x, y, pressure, tiltX, tiltY,
+   *  altitude], kind 0 the pen going down, 1 a move event (then its coalesced and predicted counts), 2 a coalesced
+   *  sample. */
+  async copyPenLog(): Promise<void> {
+    if (!this.penLog.length) { new Notice('Draw a stroke with the pen first.'); return; }
+    const data = JSON.stringify({ ink: this.plugin.manifest.version, device: Platform.isIosApp ? 'ios' : Platform.isAndroidApp ? 'android' : Platform.isMacOS ? 'mac' : 'other', tablet: Platform.isTablet, rows: this.penLog });
+    try {
+      await navigator.clipboard.writeText(data);
+      new Notice(`Copied the last stroke's pen data (${this.penLog.length} samples).`);
+    } catch {
+      new Notice('Could not reach the clipboard.');
+    }
+  }
+
   paint() {
     if (this.frame) return;
     this.frame = window.requestAnimationFrame(() => { this.frame = 0; this.paintBase(); this.paintLive(); });
@@ -2233,7 +2268,17 @@ export class InkView extends FileView {
     if (this.drawing) {
       const st = this.drawing.stroke;
       this.inkStyle(ctx, st);
-      this.inkDraw(ctx, st, new Path2D(drawPath(this.predicted.length && !st.shape ? { ...st, pts: st.pts.concat(this.predicted) } : st, false)));
+      // the finished pieces come from the cache and never change; only the tail is worked out again (1.15.0)
+      const pieces = st.shape ? undefined : this.drawing.pieces;
+      const path = new Path2D(drawPath(st, false, pieces));
+      // where the pen is about to be: a short stretch from the last real samples, drawn with the rest in one fill and
+      // gone next frame, so a guess never enters the cache
+      if (this.predicted.length && !st.shape && !drawnAsLine(st)) {
+        const tail = st.pts.slice(-9);
+        const tilt = st.tilt ? [...st.tilt.slice(-3), ...Array<number>(this.predicted.length / 3).fill(st.tilt[st.tilt.length - 1] ?? 0)] : undefined;
+        path.addPath(new Path2D(drawPath({ ...st, pts: tail.concat(this.predicted), ...(tilt ? { tilt } : {}) }, false)));
+      }
+      this.inkDraw(ctx, st, path);
       ctx.globalAlpha = 1;
       ctx.globalCompositeOperation = 'source-over';
     }

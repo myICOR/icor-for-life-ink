@@ -92,6 +92,7 @@ export default class InkPlugin extends Plugin {
     onInk('link-as-context', 'Link this handwritten note as context', (v) => this.linkAsContext(v));
     onInk('archive', 'Archive this handwritten note', (v) => this.archive(v));
     onInk('focus', 'Focus on the page, hiding the rest of Obsidian', (v) => v.toggleFocus());
+    onInk('copy-pen-data', "Copy the last stroke's pen data", (v) => v.copyPenLog());
 
     this.registerEvent(this.app.workspace.on('file-open', (file) => this.onFileOpen(file)));
     this.registerEvent(this.app.workspace.on('layout-change', () => this.dressNoteViews()));

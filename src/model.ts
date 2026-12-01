@@ -121,13 +121,17 @@ export const DEFAULT_PEN_STYLE: PenStyle = { ps: 0.5, sm: 0.5, nib: -45 };
 /** A pencil's opacity: darker the harder it was pressed (1.7.0), from its points' pressure. */
 export function pencilAlpha(s: Pick<Stroke, 'pts' | 'pen' | 'ps' | 'tilt'>): number {
   if (!s.pen) return 0.62;
+  // from the stroke's first samples only (1.15.0): a tone worked out from the whole stroke changed with every new
+  // sample, and the whole line flickered lighter and darker while it was drawn
+  const N = 24;
   let sum = 0, n = 0;
-  for (let i = 2; i < s.pts.length; i += 3) { sum += s.pts[i] ?? 0.5; n++; }
+  for (let i = 2; i < s.pts.length && n < N; i += 3) { sum += s.pts[i] ?? 0.5; n++; }
   const p = n ? sum / n : 0.5;
   const k = (s.ps ?? 0.5) * 2;
   const a = Math.max(0.3, Math.min(0.92, 0.62 + (p - 0.5) * 0.7 * k));
   // shading with the side of the lead is lighter (1.14.0)
-  const t = s.tilt?.length ? s.tilt.reduce((x, y) => x + y, 0) / s.tilt.length : 0;
+  const head = s.tilt?.slice(0, N) ?? [];
+  const t = head.length ? head.reduce((x, y) => x + y, 0) / head.length : 0;
   return Math.round(Math.max(0.22, a * (1 - 0.4 * t)) * 100) / 100;
 }
 

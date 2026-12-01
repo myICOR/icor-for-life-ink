@@ -24,6 +24,19 @@ export function altitudeOf(e: { altitudeAngle?: number; tiltX?: number; tiltY?: 
   return Math.atan(1 / Math.hypot(tanX, tanY));
 }
 
+/** The samples of one pointer move that are new (1.15.0): in time order, and only those after the last one taken. A
+ *  coalesced list that repeats samples already drawn, or comes out of order, would send the line back over itself:
+ *  the saw teeth and fans seen on the iPad. */
+export function freshSamples<T extends { timeStamp: number }>(events: readonly T[], after: number): T[] {
+  return events.filter((e) => e.timeStamp > after).sort((a, b) => a.timeStamp - b.timeStamp);
+}
+
+/** Whether a pen sample says how it is tilted (1.15.0): WebKit leaves some coalesced and predicted samples at 0. */
+export function hasTilt(e: { altitudeAngle?: number; tiltX?: number; tiltY?: number }): boolean {
+  if (typeof e.altitudeAngle === 'number' && Number.isFinite(e.altitudeAngle) && e.altitudeAngle > 0 && e.altitudeAngle < HALF_PI - 1e-6) return true;
+  return !!(e.tiltX || e.tiltY);
+}
+
 /** The ink's weight at one point: the pen's pressure, and a broader line as the pen is laid flatter, the way a
  *  pencil shades. A pen that reports no pressure (0, which some report on the first point) counts as a light touch;
  *  a mouse or a finger has none and gets the middle. Kept in 0.05 to 1. */
@@ -39,10 +52,12 @@ export function inkPressure(pressure: number, altitude: number, pen: boolean, ti
 }
 
 /** How flat the pen lies, for the pencil's shading (1.14.0, Tom: "pencil should get tilt recognition so shading works
- *  too"): 0 held upright down to 55 degrees, rising to 1 laid flatter than 20 degrees, to two decimals. */
+ *  too"): 0 held upright down to 45 degrees, rising to 1 laid flatter than 20 degrees, to two decimals. */
 export function tiltOf(altitude: number): number {
+  // none above 45 degrees, where people write; full by 20, the flattest the Pencil reads well (1.15.0, after the native
+  // apps: shading needs the pencil laid well over)
   const deg = (Math.max(0, Math.min(HALF_PI, altitude)) * 180) / Math.PI;
-  return Math.round(Math.max(0, Math.min(1, (55 - deg) / 35)) * 100) / 100;
+  return Math.round(Math.max(0, Math.min(1, (45 - deg) / 25)) * 100) / 100;
 }
 
 /** The tool a pen stroke uses: the eraser end (32) or the barrel button (2) erase while held, whatever is chosen. */
