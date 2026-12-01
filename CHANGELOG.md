@@ -2,6 +2,21 @@
 
 All notable changes to ICOR Ink. Versions follow [Semantic Versioning](https://semver.org/).
 
+## [1.15.0] - 2026-12-01
+
+### Fixed
+
+- **Clean ink from the Apple Pencil** (Tom on the iPad: "the jittering while drawing is still there … the results look very broken"). Safari on the iPad sometimes hands over pen samples it already delivered, out of order, and Ink drew them all, so the line went back over itself: beads, saw teeth and fans. Ink now takes only samples newer than the last one, in time order. A sample without its pressure or tilt keeps the last real one. The samples are thinned to an even spacing and eased, and pressure may only change gradually, so the width swells and thins like a nib instead of jumping.
+- **Ink stays put while you write.** The stroke is drawn in pieces: a finished piece is worked out once and never again, and only the last stretch at the tip is redrawn. Where the pen is about to be is drawn for that frame only, never kept. The pencil's tone is set from the start of the stroke, so the line no longer flickers lighter and darker.
+
+### Changed
+
+- **The pencil shades only when laid well over**: from 45 degrees down, fully at 20, the way native apps do. 1.14.0 started at 55 degrees, where many people write.
+
+### Added
+
+- **Copy the last stroke's pen data** (a command): the raw samples as the device sent them, to send along when a line looks wrong.
+
 ## [1.14.0] - 2026-12-01
 
 ### Added

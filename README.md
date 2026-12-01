@@ -17,7 +17,7 @@ Part of the [ICOR for Life](https://myicor.com) suite.
   size or dot spacing. A default for new notes in the settings.
 - **Pen, pencil and ink.** A pen that feels pressure (the Apple Pencil on
   Obsidian for iPad; a mouse or trackpad on the desktop), a pencil with grain
-  that darkens as you press and shades broad and light when you lay it flat,
+  that darkens as you press and shades broad and light when you lay it well over,
   and ink like a fountain pen; three widths, four
   colours that follow the theme, your four latest picked colours, a picker for
   any other and an eyedropper, undo and redo. Tap the pen again for its card: a
@@ -67,8 +67,9 @@ Part of the [ICOR for Life](https://myicor.com) suite.
   (Claude, Gemini or GPT, with your own key) and shown right there as typed
   text. On its own, on the iPad as on the computer.
 - **iPad first, with the Apple Pencil.** Pressure, tilt (laid flat the pencil
-  shades with the side of its lead), every point it reports and the ones it predicts, so the ink keeps
-  up with the tip, and hover on the iPads that have it.
+  shades with the side of its lead), every point it reports, cleaned and
+  evenly spaced, and the ones it predicts, so the ink keeps up with the tip;
+  ink once drawn never moves, and hover on the iPads that have it.
 - **Palm rejection.** Once a pen has written on a device, a palm or a finger
   never draws there again: one finger scrolls, two pinch. Two fingers tapped
   undo, three redo.
