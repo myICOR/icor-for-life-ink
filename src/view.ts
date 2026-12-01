@@ -15,7 +15,7 @@ import { History, apply as applyStep, removeStep } from './history';
 import type { Step } from './history';
 import { COLOURS, DEFAULT_PEN_STYLE, inkLinks, pdfTops, INK_HEX, INK_HEX_ON_DARK, PAGE_SIZES, PAPER_COLOURS, PAPER_HEX, UNITS_PER_MM, inMm, isColour, pageCount, pageHeight, HIGHLIGHT_COLOURS, HIGHLIGHT_WIDTHS, PAPERS, WIDTHS, drawnAsLine, emptyDoc, pencilAlpha, plainInk, isMode, isPaper, isPicked, newId, paperSize, picked, roundPts } from './model';
 import type { Colour, InkDoc, Mode, PageSize, Paper, PaperColour, PenKind, Stroke, StrokeColour } from './model';
-import { cutPieces, thinLine, tiltAlong } from './erase';
+import { Cut, thinLine } from './erase';
 import { PdfPicker } from './picker';
 import { guide } from './guides';
 import { adjustHeld, closed, geomPts, insideGeom, moveVertex, snapGeom, snapLine, snapPoint, vertexAt, vertices } from './geom';
@@ -145,7 +145,7 @@ export class InkView extends FileView {
   private drawing: { id: number; stroke: Stroke; rough?: Stroke; held?: { geom: Geom; at: [number, number] }; trace?: LiveTrace<Path2D>; last?: { pressure: number; tilted: boolean; altitude: number }; at?: number } | null = null;
   /** an eraser gesture: whole strokes taken (`ids`), or, cutting, the path so far, the strokes it cut (`hit`, as they
    *  were) and what is left of each (`pieces`) */
-  private erasing: { id: number; ids: Set<string>; path: number[]; hit: Map<string, { stroke: Stroke; at: number }>; pieces: Map<string, { stroke: Stroke; path: Path2D }[]> } | null = null;
+  private erasing: { id: number; ids: Set<string>; path: number[]; hit: Map<string, { stroke: Stroke; at: number }>; pieces: Map<string, { stroke: Stroke; path: Path2D }[]>; cuts: Map<string, { cut: Cut; stroke: Stroke; at: number }>; seen: number; frame: number } | null = null;
   private lasso: { id: number; loop: number[]; x: number; y: number } | null = null;
   private moving: { id: number; x: number; y: number; dx: number; dy: number } | null = null;
   /** the writing magnifier (1.12.0): the box on the page that the pane at the bottom shows enlarged, where the next
@@ -1212,7 +1212,7 @@ export class InkView extends FileView {
     const tool: Tool = e.pointerType === 'pen' ? toolFor(e.buttons, this.tool) : this.tool;
     if (this.readOnly) return;
     if (tool === 'eraser') {
-      this.erasing = { id: e.pointerId, ids: new Set(), path: [], hit: new Map(), pieces: new Map() };
+      this.erasing = { id: e.pointerId, ids: new Set(), path: [], hit: new Map(), pieces: new Map(), cuts: new Map(), seen: 0, frame: 0 };
       this.eraseAt(p.x, p.y);
       return;
     }
@@ -1455,6 +1455,8 @@ export class InkView extends FileView {
     }
     if (this.erasing?.id === e.pointerId) {
       const er = this.erasing;
+      // the last samples are cut before the erase is kept
+      if (er.frame) { window.cancelAnimationFrame(er.frame); er.frame = 0; this.cutFrame(); }
       this.erasing = null;
       let step: Step | null = null;
       if (er.hit.size) {
@@ -1949,17 +1951,39 @@ export class InkView extends FileView {
         if (hitsStroke(c.stroke, x, y, r)) { er.ids.add(c.stroke.id); changed = true; }
       }
     } else {
-      // cutting: what is left of each stroke the eraser has touched so far, from the stroke as it was
+      // cutting (1.15.2): the samples are gathered and cut once a frame, never once per sample
       er.path.push(x, y);
-      const tail = er.path.slice(-4);
+      if (!er.frame) er.frame = window.requestAnimationFrame(() => { if (this.erasing === er) { er.frame = 0; this.cutFrame(); } });
+    }
+    if (changed) this.paint();
+  }
+
+  /** One frame of the cutting eraser: strokes the new stretch of its path reaches are taken up, then every stroke it
+   *  has taken up is cut by that new stretch only, and only the strokes that changed get new pieces. */
+  private cutFrame() {
+    const er = this.erasing;
+    if (!er) return;
+    const r = this.eraserR();
+    const path = er.path, m = path.length / 2;
+    for (let k = Math.max(0, er.seen - 1); k < m; k++) {
+      const x = path[2 * k] ?? 0, y = path[2 * k + 1] ?? 0;
+      const px = k > 0 ? path[2 * k - 2] ?? x : x, py = k > 0 ? path[2 * k - 1] ?? y : y;
       this.doc.strokes.forEach((s, at) => {
-        if (!this.erasable(s) || !hitsStroke(s, x, y, r) && !(tail.length === 4 && hitsStroke(s, (tail[0]! + x) / 2, (tail[1]! + y) / 2, r))) return;
-        const pieces = cutPieces(s, er.path, r);
-        if (!pieces) return;
-        if (!er.hit.has(s.id)) er.hit.set(s.id, { stroke: s, at });
-        er.pieces.set(s.id, pieces.map((pts) => { const piece: Stroke = { ...plainInk(s), id: newId(), pts }; const tilt = tiltAlong(s, pts); if (tilt) piece.tilt = tilt; return { stroke: piece, path: inkPath(piece) }; }));
-        changed = true;
+        if (er.cuts.has(s.id) || !this.erasable(s)) return;
+        if (hitsStroke(s, x, y, r) || hitsStroke(s, (px + x) / 2, (py + y) / 2, r)) er.cuts.set(s.id, { cut: new Cut(s, r), stroke: s, at });
       });
+    }
+    er.seen = m;
+    let changed = false;
+    for (const [id, c] of er.cuts) {
+      if (!c.cut.apply(path)) continue;
+      if (!er.hit.has(id)) er.hit.set(id, { stroke: c.stroke, at: c.at });
+      er.pieces.set(id, c.cut.pieces().map((pc) => {
+        const piece: Stroke = { ...plainInk(c.stroke), id: newId(), pts: pc.pts };
+        if (pc.tilt) piece.tilt = pc.tilt; else delete piece.tilt;
+        return { stroke: piece, path: inkPath(piece) };
+      }));
+      changed = true;
     }
     if (changed) this.paint();
   }
