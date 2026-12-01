@@ -79,16 +79,10 @@ export function nibOutline(s: Pick<Stroke, 'width' | 'pen' | 'pts'> & Partial<Pi
   return [...left, ...right.reverse()];
 }
 
-/** How many ink points one piece of the outline holds. A stroke is outlined piece by piece, each piece sharing its
- *  first point with the one before (1.15.0): a finished piece never changes again, so while the pen moves only the
- *  last piece is worked out anew, and ink already drawn cannot shift. Where two pieces meet, their round ends lie
- *  one inside the other, and the whole stroke is filled at once, so the join does not show. */
-export const PIECE = 32;
-
-/** The outline of a stroke as polygons of [x, y] pairs, one per piece. `last` is false while the pen is still down.
- *  `slim` drops the outline points that add nothing, for the file only. `done` holds pieces worked out before (the
- *  view keeps it for the stroke being drawn) and gets the finished ones added. */
-export function outlines(s: Shape, last = true, slim = false, done?: number[][][]): number[][][] {
+/** The outline of a stroke as polygons of [x, y] pairs, for the file (1.15.0, one polygon since 1.15.1: the screen
+ *  draws pen and pencil as a round nib, trace.ts). `last` is false while the pen is still down. `slim` drops the
+ *  outline points that add nothing. */
+export function outlines(s: Shape, last = true, slim = false): number[][][] {
   const keep = (pts: number[][]) => (slim ? lean(pts) : pts);
   if (s.kind === 'ink' && !s.shape) return [keep(nibOutline(s, last))];
   if (s.shape) return [keep(getStroke(triples(s.pts), options(s, last)))];
@@ -96,18 +90,7 @@ export function outlines(s: Shape, last = true, slim = false, done?: number[][][
   const n = ink.pts.length / 3;
   if (n === 0) return [];
   const shade = s.kind === 'pencil' && ink.tilt?.some((t) => t > 0.02);
-  const out: number[][][] = [];
-  for (let k = 0, from = 0; from < n - 1 || k === 0; k++, from += PIECE) {
-    const to = Math.min(n - 1, from + PIECE);
-    const finished = to <= ink.fixed - 1 && to === from + PIECE;
-    const cached = finished ? done?.[k] : undefined;
-    if (cached) { out.push(keep(cached)); continue; }
-    const piece = shade ? shadedPiece(s, ink, from, to, finished || last) : getStroke(triples(ink.pts, from, to), { ...options(s, finished || last), streamline: 0, simulatePressure: false });
-    if (finished && done) done[k] = piece;
-    out.push(keep(piece));
-    if (to >= n - 1) break;
-  }
-  return out;
+  return [keep(shade ? shadedPiece(s, ink, 0, n - 1, last) : getStroke(triples(ink.pts), { ...options(s, last), streamline: 0, simulatePressure: false }))];
 }
 
 /** All of a stroke's outline points in one list (for measuring; drawing uses outlines). */
@@ -175,8 +158,8 @@ export function pathFromOutline(points: number[][]): string {
   return d.trimEnd() + 'Z';
 }
 
-export function strokePath(s: Shape, last = true, slim = false, done?: number[][][]): string {
-  return outlines(s, last, slim, done).map(pathFromOutline).join('');
+export function strokePath(s: Shape, last = true, slim = false): string {
+  return outlines(s, last, slim).map(pathFromOutline).join('');
 }
 
 /** A clean shape's line itself (its centre), drawn as an even stroke of its width rather than as an outline, so a
@@ -189,7 +172,7 @@ export function centerline(s: Pick<Stroke, 'pts'>): string {
 }
 
 /** The path that draws a stroke: the outline of freehand ink, or the line of a clean shape or a highlight. */
-export function drawPath(s: Shape, last = true, done?: number[][][]): string {
+export function drawPath(s: Shape, last = true): string {
   if (s.geom) return geomPath(s.geom, s.width);
-  return drawnAsLine(s) ? centerline(s) : strokePath(s, last, false, done);
+  return drawnAsLine(s) ? centerline(s) : strokePath(s, last);
 }

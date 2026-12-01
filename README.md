@@ -68,7 +68,7 @@ Part of the [ICOR for Life](https://myicor.com) suite.
   text. On its own, on the iPad as on the computer.
 - **iPad first, with the Apple Pencil.** Pressure, tilt (laid flat the pencil
   shades with the side of its lead), every point it reports, cleaned and
-  evenly spaced, and the ones it predicts, so the ink keeps up with the tip;
+  evenly spaced, drawn as a round nib, so
   ink once drawn never moves, and hover on the iPads that have it.
 - **Palm rejection.** Once a pen has written on a device, a palm or a finger
   never draws there again: one finger scrolls, two pinch. Two fingers tapped

@@ -2,6 +2,18 @@
 
 All notable changes to ICOR Ink. Versions follow [Semantic Versioning](https://semver.org/).
 
+## [1.15.1] - 2026-12-01
+
+### Fixed
+
+- **Lifting the pen no longer erases the page** (Tom: "if I release the pen it deletes everything"). Scribble to erase took any stroke that turned back on itself four times for a scribble, and then erased the scribble and everything mostly inside its outer box. A big sketching stroke that looped over the page wiped the page. Now a scribble must be compact (no longer than about two words of handwriting, and narrow across its passes), and it erases only ink its passes really cover.
+- **Ink stays put while you write, for good** (Tom: "still jittering"). Pen and pencil are now drawn as a round nib along the line: a circle at every point, as wide as the pressure there, and the band between neighbouring circles. A stretch depends on its own two points only, so nothing behind the pen's tip can change. Where the pen is about to be is no longer drawn ahead of it: that guess, redrawn every frame, made the tip swing.
+- **No slowdown the more you draw** (Tom: "the more I draw the worse performance gets"). A finished stretch of the line you are drawing goes onto the page once, and each frame draws only the end still moving, so a long stroke costs the same per frame as a short one. Each stroke's outline for the file is worked out once instead of for the whole page on every save. A finished stroke is thinned before it is drawn, with no visible change. In an iPad simulator, a move late in a long stroke went from 6 ms to under 0.5 ms; saving 156 strokes takes 5 ms and repainting them 3 ms.
+
+### Added
+
+- **Copy the last stroke's pen data** is in the paper menu now, not only in the command palette.
+
 ## [1.15.0] - 2026-12-01
 
 ### Fixed

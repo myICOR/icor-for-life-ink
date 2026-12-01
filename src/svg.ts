@@ -5,7 +5,7 @@
 import { unionBox } from './geometry';
 import { INK_HEX_ON_DARK, PAPER_HEX, drawnAsLine, hexOf, isColour, normaliseDoc, pageHeight, paintOrder, pdfTops, pencilAlpha } from './model';
 import type { InkDoc as Doc, StrokeColour } from './model';
-import type { InkDoc } from './model';
+import type { InkDoc, Stroke } from './model';
 import { centerline, drawPath, strokePath } from './outline';
 
 /** Space kept around the ink in the file's picture. */
@@ -58,7 +58,7 @@ export function toSvg(doc: InkDoc): string {
     // a filled shape: a light tint of its colour inside (1.6.0)
     const fill = s.fill ? `fill="${hex(s.colour)}" fill-opacity="${SHAPE_FILL_ALPHA}"` : 'fill="none"';
     if (drawnAsLine(s)) return `  <path data-id="${escape(s.id)}" data-kind="${kind}"${s.shape ? ' data-shape="1"' : ''} ${fill} stroke="${hex(s.colour)}" stroke-width="${s.width}" stroke-linecap="round" stroke-linejoin="round"${look} d="${s.geom ? drawPath(s) : centerline(s)}"/>`;
-    return `  <path data-id="${escape(s.id)}" data-kind="${kind}" fill="${hex(s.colour)}"${look} d="${strokePath(s, true, true)}"/>`;
+    return `  <path data-id="${escape(s.id)}" data-kind="${kind}" fill="${hex(s.colour)}"${look} d="${fileOutline(s)}"/>`;
   }).join('\n');
   const grain = doc.strokes.some((s) => s.kind === 'pencil') ? GRAIN : '';
   return [
@@ -71,6 +71,18 @@ export function toSvg(doc: InkDoc): string {
     '</svg>',
     '',
   ].filter((l) => l !== '').join('\n') + '\n';
+}
+
+/** Each stroke's outline for the file, worked out once (1.15.1): a save after every stroke used to outline the whole
+ *  page again, slower with every stroke. A stroke changed in place (its points, width or style) is outlined anew. */
+const outlined = new WeakMap<Stroke, { key: string; d: string }>();
+function fileOutline(s: Stroke): string {
+  const key = `${s.pts.length}|${s.pts[0] ?? 0}|${s.pts[s.pts.length - 2] ?? 0}|${s.width}|${s.kind ?? ''}|${s.ps ?? ''}|${s.sm ?? ''}|${s.nib ?? ''}|${s.tilt?.length ?? 0}`;
+  const have = outlined.get(s);
+  if (have && have.key === key) return have.d;
+  const d = strokePath(s, true, true);
+  outlined.set(s, { key, d });
+  return d;
 }
 
 /** The note's strokes from an ink file, or null when the file is not one (no ICOR Ink metadata in it). */

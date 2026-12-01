@@ -2,9 +2,22 @@
  * twice the page's size so small handwriting stays sharp. Made from the same paths as the file. */
 import { drawnAsLine, hexOf, paintOrder, pencilAlpha } from './model';
 import type { InkDoc, Stroke } from './model';
-import { centerline, drawPath, strokePath } from './outline';
+import { centerline, drawPath } from './outline';
 import { HIGHLIGHT_ALPHA, SHAPE_FILL_ALPHA, frame } from './svg';
 import { unionBox } from './geometry';
+import { nibPoints, thinned, traceRange, tracesNib } from './trace';
+
+/** A stroke's shape to fill on a canvas (1.15.1): pen and pencil as a round nib along the line, the rest from its
+ *  path. `last` is false while the pen is still down. */
+export function inkPath(s: Stroke, last = true): Path2D {
+  if (!tracesNib(s)) return new Path2D(drawPath(s, last));
+  const p = new Path2D();
+  const nib = nibPoints(s, last);
+  // a finished stroke is thinned first: no visible change, far less to fill on every repaint
+  const pts = last ? thinned(nib.pts) : nib.pts;
+  if (pts.length) traceRange(p, pts, 0, pts.length / 3 - 1);
+  return p;
+}
 
 /** The tallest picture made in one piece; a longer notebook is scaled down to fit it. */
 const MAX_SIDE = 12000;
@@ -34,7 +47,7 @@ export async function renderPng(doc: InkDoc, strokes: Stroke[] = doc.strokes, sc
       const path = new Path2D(stroke.geom ? drawPath(stroke) : centerline(stroke));
       if (stroke.fill) { const a = ctx.globalAlpha; ctx.globalAlpha = a * SHAPE_FILL_ALPHA; ctx.fill(path); ctx.globalAlpha = a; }
       ctx.stroke(path);
-    } else ctx.fill(new Path2D(strokePath(stroke)));
+    } else ctx.fill(inkPath(stroke));
   }
   ctx.globalAlpha = 1;
   const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/png'));
