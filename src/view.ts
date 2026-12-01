@@ -13,7 +13,7 @@ import { boxesMeet, hitsStroke, inBox, lassoSelect, strokeBox, unionBox } from '
 import type { Box } from './geometry';
 import { History, apply as applyStep, removeStep } from './history';
 import type { Step } from './history';
-import { COLOURS, DEFAULT_PEN_STYLE, inkLinks, pdfTops, INK_HEX, INK_HEX_ON_DARK, PAGE_SIZES, PAPER_COLOURS, PAPER_HEX, UNITS_PER_MM, inMm, isColour, pageCount, pageHeight, HIGHLIGHT_COLOURS, HIGHLIGHT_WIDTHS, PAPERS, WIDTHS, drawnAsLine, emptyDoc, pencilAlpha, plainInk, isMode, isPaper, isPicked, newId, paperSize, picked, roundPts } from './model';
+import { COLOURS, DEFAULT_PEN_STYLE, inkLinks, pdfTops, INK_HEX, INK_HEX_ON_DARK, PAGE_SIZES, PAPER_COLOURS, PAPER_HEX, UNITS_PER_MM, inMm, isColour, pageCount, pageHeight, HIGHLIGHT_COLOURS, HIGHLIGHT_WIDTHS, PAPERS, WIDTHS, drawnAsLine, emptyDoc, pencilAlpha, plainInk, isMode, isPaper, isPicked, newId, paperSize, picked, roundPts, sheetKey, withSheet } from './model';
 import type { Colour, InkDoc, Mode, PageSize, Paper, PaperColour, PenKind, Stroke, StrokeColour } from './model';
 import { Cut, thinLine } from './erase';
 import { PdfPicker } from './picker';
@@ -381,10 +381,26 @@ export class InkView extends FileView {
     const doc = fromSvg(text);
     if (!doc) return;
     // a change from elsewhere (Sync, another window): taken, merged with what this view has not saved yet, so neither
-    // device's strokes are lost; this note's paper stays as its properties say
+    // device's strokes are lost; its paper and pages too, unless this view has a paper change not yet saved (1.15.3)
+    const sheet = sheetKey(this.doc);
     this.takeRemote(text, doc.strokes);
+    if (!this.sheetDirty) this.takeSheet(doc, sheet);
     this.rebuildCache();
     this.paint();
+  }
+
+  /** A paper or page change here that is not saved yet: a file from another device does not take it back. */
+  private sheetDirty = false;
+
+  /** Another device's sheet, taken: paper, pages, colour and PDF, fitting the view again when the mode changed. */
+  private takeSheet(from: InkDoc, before: string) {
+    const mode = this.doc.mode, pdf = this.doc.pdf;
+    this.doc = withSheet(this.doc, from);
+    if (sheetKey(this.doc) === before) return;
+    if (this.doc.pdf !== pdf) void this.loadPdf();
+    if (this.doc.mode !== mode) { this.fitted = false; this.fit(); }
+    this.clamp();
+    this.drawBar();
   }
 
   /** Another device's file, merged into this view: its strokes, with this view's unsaved changes on top. */
@@ -421,9 +437,16 @@ export class InkView extends FileView {
     const onDisk = await this.app.vault.read(this.inkFile);
     if (onDisk !== this.lastWritten) {
       const theirs = fromSvg(onDisk);
-      if (theirs) { this.doc = { ...this.doc, strokes: mergeStrokes(this.synced, this.doc.strokes, theirs.strokes) }; this.rebuildCache(); this.paint(); }
+      if (theirs) {
+        const sheet = sheetKey(this.doc);
+        this.doc = { ...this.doc, strokes: mergeStrokes(this.synced, this.doc.strokes, theirs.strokes) };
+        if (!this.sheetDirty) this.takeSheet(theirs, sheet);
+        this.rebuildCache();
+        this.paint();
+      }
     }
     const text = toSvg(this.doc);
+    this.sheetDirty = false;
     if (text === onDisk) { this.lastWritten = text; this.synced = this.doc.strokes.slice(); this.setStatus(''); return; }
     this.lastWritten = text;
     this.synced = this.doc.strokes.slice();
@@ -452,6 +475,7 @@ export class InkView extends FileView {
     if (change.mode) this.doc.mode = change.mode;
     if (change.paper) this.doc.paper = change.paper;
     if (change.size) this.doc.size = paperSize(change.size);
+    this.sheetDirty = true;
     await this.app.fileManager.processFrontMatter(this.file, (fm: Record<string, unknown>) => {
       fm.ink_mode = this.doc.mode;
       fm.paper = this.doc.paper;
@@ -788,6 +812,7 @@ export class InkView extends FileView {
   private setSheet(change: { page?: PageSize | null; paperColour?: PaperColour | null }) {
     if (change.page !== undefined) { if (change.page) this.doc.page = change.page; else delete this.doc.page; }
     if (change.paperColour !== undefined) { if (change.paperColour) this.doc.paperColour = change.paperColour; else delete this.doc.paperColour; }
+    this.sheetDirty = true;
     this.clamp();
     this.paint();
     this.schedule();
@@ -1755,6 +1780,7 @@ export class InkView extends FileView {
   private choosePdf() {
     new PdfPicker(this.app, (file) => {
       this.doc.mode = 'notebook';
+      this.sheetDirty = true;
       this.doc.pdf = file.path;
       delete this.doc.pdfHeights;
       delete this.doc.page;
@@ -1764,6 +1790,7 @@ export class InkView extends FileView {
   }
 
   private dropPdf() {
+    this.sheetDirty = true;
     delete this.doc.pdf;
     delete this.doc.pdfHeights;
     void this.loadPdf();
