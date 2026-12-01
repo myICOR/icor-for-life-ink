@@ -5,6 +5,13 @@ import { geomMoved } from './geom';
 export interface Box { x: number; y: number; w: number; h: number }
 
 /** The box around a stroke's points, grown by half its width so the ink itself is inside. */
+/** How far a stroke's ink reaches from its line: half its width, and up to four times that where a pencil lies flat
+ *  (1.14.0), so a broad shading is selected, erased and redrawn as far as it shows. */
+export function halfWidth(s: Pick<Stroke, 'width' | 'tilt' | 'shape'>): number {
+  const t = s.tilt?.length && !s.shape ? Math.max(...s.tilt) : 0;
+  return (s.width / 2) * (1 + 3 * t);
+}
+
 export function strokeBox(s: Stroke): Box {
   let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
   for (let i = 0; i < s.pts.length; i += 3) {
@@ -12,7 +19,7 @@ export function strokeBox(s: Stroke): Box {
     if (x < x0) x0 = x; if (x > x1) x1 = x;
     if (y < y0) y0 = y; if (y > y1) y1 = y;
   }
-  const r = s.width / 2 + 1;
+  const r = halfWidth(s) + 1;
   return { x: x0 - r, y: y0 - r, w: x1 - x0 + 2 * r, h: y1 - y0 + 2 * r };
 }
 
@@ -46,7 +53,7 @@ export function segDist(px: number, py: number, ax: number, ay: number, bx: numb
 
 /** True when the eraser, a circle of radius r at (x, y), touches the stroke's ink. */
 export function hitsStroke(s: Stroke, x: number, y: number, r: number): boolean {
-  const reach = r + s.width / 2;
+  const reach = r + halfWidth(s);
   const b = strokeBox(s);
   if (!boxesMeet(b, { x: x - reach, y: y - reach, w: 2 * reach, h: 2 * reach })) return false;
   const p = s.pts;

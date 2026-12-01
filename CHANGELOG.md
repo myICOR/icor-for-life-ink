@@ -2,6 +2,18 @@
 
 All notable changes to ICOR Ink. Versions follow [Semantic Versioning](https://semver.org/).
 
+## [1.14.0] - 2026-12-01
+
+### Added
+
+- **Shading with the pencil** (Tom: "pencil should get tilt recognition so shading works too"). Lay the Apple Pencil flatter than about 55 degrees and the pencil draws with the side of its lead: the line grows up to four times broader and lighter, point by point, as it does on paper. Held upright it writes as before, and its pressure still only darkens it. The tilt is kept with each point, so the shading stays when you erase part of it, and it is drawn, selected and erased as far as it shows. A shape snapped from a pencil stroke is an even line as before.
+- **Focus** (F, the button beside undo, or the command *Focus on the page*). Hides the rest of Obsidian (ribbon, sidebars, tabs, title and status bar) so only the page and Ink's bar are left; on a computer it also goes full screen. F, Escape or the button again brings everything back.
+- **Move the bar.** Drag the grip at the bar's start to put the bar anywhere on the page; near the left or right edge it stands upright along that side, which suits an iPad held upright. Ink remembers the place on this device. Double-click the grip to put it back at the top.
+
+### Changed
+
+- **One row of tools.** The bar no longer wraps to a second row: the colour picker, the recent colours and the eyedropper are one button away, behind *More colours*, and Process is a compact marked button with a double check at the end of the bar. When the window is narrow the bar scrolls sideways, or stands it upright along a side.
+
 ## [1.13.0] - 2026-12-01
 
 ### Added
