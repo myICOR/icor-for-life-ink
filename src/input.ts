@@ -9,7 +9,7 @@
  * app would put its own handwriting tools. Android tablets with a stylus and Windows pens arrive as the same pointer events;
  * their eraser end (buttons bit 32) and barrel button (bit 2) erase while held. */
 
-export type Tool = 'pen' | 'eraser' | 'lasso';
+export type Tool = 'pen' | 'eraser' | 'lasso' | 'hand';
 
 const HALF_PI = Math.PI / 2;
 
@@ -39,6 +39,15 @@ export function inkPressure(pressure: number, altitude: number, pen: boolean): n
 /** The tool a pen stroke uses: the eraser end (32) or the barrel button (2) erase while held, whatever is chosen. */
 export function toolFor(buttons: number, chosen: Tool): Tool {
   return (buttons & 32) !== 0 || (buttons & 2) !== 0 ? 'eraser' : chosen;
+}
+
+/** Whether a pointer going down moves the page instead of writing (1.2.0, Tom: "drag panning … with space bar. and
+ *  also a hand tool"): the middle mouse button always; any pointer while the hand tool is chosen or the space bar is
+ *  held; but a pen's eraser end or barrel button still erases. */
+export function pans(e: { pointerType: string; button: number; buttons: number }, tool: Tool, space: boolean): boolean {
+  if (e.pointerType === 'mouse' && e.button === 1) return true;
+  if (e.pointerType === 'pen' && toolFor(e.buttons, tool) === 'eraser') return false;
+  return tool === 'hand' || space;
 }
 
 /** Whether a finger draws on this device: never once a pen has been used here (the palm rests on the glass while the

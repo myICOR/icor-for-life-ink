@@ -3,6 +3,7 @@
  * <path>), so what you see is what is saved. Pure. */
 import { getStroke } from 'perfect-freehand';
 import type { Stroke } from './model';
+import { simplify } from './shapes';
 
 type Shape = Pick<Stroke, 'width' | 'pen' | 'pts'> & Partial<Pick<Stroke, 'kind' | 'shape'>>;
 
@@ -72,28 +73,47 @@ export function nibOutline(s: Pick<Stroke, 'width' | 'pen' | 'pts'>, last = true
 
 /** The outline polygon of a stroke's points, as [x, y] pairs. `last` is false while the pen is still down. */
 export function outlinePoints(s: Shape, last = true): number[][] {
-  if (s.kind === 'ink' && !s.shape) return nibOutline(s, last);
+  if (s.kind === 'ink' && !s.shape) return lean(nibOutline(s, last));
   const input: number[][] = [];
   for (let i = 0; i < s.pts.length; i += 3) input.push([s.pts[i] ?? 0, s.pts[i + 1] ?? 0, s.pts[i + 2] ?? 0.5]);
-  return getStroke(input, options(s, last));
+  return lean(getStroke(input, options(s, last)));
+}
+
+/** How far a leaner outline may stray from the full one, in page units: a fifth of a pixel at 1:1. */
+const LEAN = 0.2;
+
+/** The outline with the points that add nothing dropped (1.2.1): perfect-freehand gives about ten outline points per
+ *  pen point, and a page of handwriting came to 600 KB of outline that Sync carried again after every stroke. Within
+ *  LEAN of the full outline, about a third of the points. */
+function lean(points: number[][]): number[][] {
+  if (points.length < 8) return points;
+  return simplify(points.map(([x, y]) => ({ x: x ?? 0, y: y ?? 0 })), LEAN).map((p) => [p.x, p.y]);
 }
 
 const r1 = (n: number) => Math.round(n * 10) / 10;
 
-/** A closed SVG path through the outline, with quadratic curves between midpoints (the smooth way to draw it). */
+/** A closed SVG path through the outline, with quadratic curves between midpoints (the smooth way to draw it). After
+ *  the first curve, each midpoint is written relative to the one before (`t`), in exact tenths, so the numbers stay
+ *  short. */
 export function pathFromOutline(points: number[][]): string {
   const n = points.length;
   if (n === 0) return '';
+  const tenth = (v: number | undefined) => Math.round((v ?? 0) * 10);
+  const num = (t: number) => String(t / 10);
   if (n < 3) {
     const [x, y] = points[0] ?? [0, 0];
-    return `M${r1(x ?? 0)},${r1(y ?? 0)}Z`;
+    return `M${num(tenth(x))},${num(tenth(y))}Z`;
   }
   const at = (i: number) => points[i % n] ?? [0, 0];
-  const p0 = at(0), p1 = at(1);
-  let d = `M${r1(p0[0] ?? 0)},${r1(p0[1] ?? 0)}Q${r1(p1[0] ?? 0)},${r1(p1[1] ?? 0)} ${r1(((p1[0] ?? 0) + (at(2)[0] ?? 0)) / 2)},${r1(((p1[1] ?? 0) + (at(2)[1] ?? 0)) / 2)}T`;
+  const p0 = at(0), p1 = at(1), p2 = at(2);
+  let px = tenth(((p1[0] ?? 0) + (p2[0] ?? 0)) / 2), py = tenth(((p1[1] ?? 0) + (p2[1] ?? 0)) / 2);
+  let d = `M${num(tenth(p0[0]))},${num(tenth(p0[1]))}Q${num(tenth(p1[0]))},${num(tenth(p1[1]))} ${num(px)},${num(py)}t`;
   for (let i = 2; i < n - 1; i++) {
     const a = at(i), b = at(i + 1);
-    d += `${r1(((a[0] ?? 0) + (b[0] ?? 0)) / 2)},${r1(((a[1] ?? 0) + (b[1] ?? 0)) / 2)} `;
+    const x = tenth(((a[0] ?? 0) + (b[0] ?? 0)) / 2), y = tenth(((a[1] ?? 0) + (b[1] ?? 0)) / 2);
+    const dy = num(y - py);
+    d += `${num(x - px)}${dy.startsWith('-') ? '' : ','}${dy} `;
+    px = x; py = y;
   }
   return d.trimEnd() + 'Z';
 }
