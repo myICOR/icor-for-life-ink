@@ -2,6 +2,12 @@
 
 All notable changes to ICOR Ink. Versions follow [Semantic Versioning](https://semver.org/).
 
+## [1.15.4] - 2026-12-01
+
+### Added
+
+- **Shapes snap to isometric paper** (Tom: "in isometric, rearranging shapes doesn't snap to isometric intersection points"). On isometric paper, a shape's corners now snap to the points where the paper's three line families meet: when a shape is drawn, when a corner is dragged, and when shapes are moved. Moving shapes now snaps to grid and dot paper too: the corner that comes nearest a point of the paper lands on it, within a few pixels, ahead of the alignment guides.
+
 ## [1.15.3] - 2026-12-01
 
 ### Fixed

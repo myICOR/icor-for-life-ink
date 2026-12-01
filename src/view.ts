@@ -18,7 +18,8 @@ import type { Colour, InkDoc, Mode, PageSize, Paper, PaperColour, PenKind, Strok
 import { Cut, thinLine } from './erase';
 import { PdfPicker } from './picker';
 import { guide } from './guides';
-import { adjustHeld, closed, geomPts, insideGeom, moveVertex, snapGeom, snapLine, snapPoint, vertexAt, vertices } from './geom';
+import { adjustHeld, closed, geomPts, insideGeom, latticeOf, moveVertex, snapGeom, snapLine, snapMove, snapPoint, vertexAt, vertices } from './geom';
+import type { Lattice } from './geom';
 import type { Geom } from './geom';
 import { copies, dragScale, handleAt, isLoop, loopOf, onStroke, oppositeCorner, recoloured, rewidthed, rotated, scaled, snapAngle } from './transform';
 import { isScribble, scribbleTargets, straighten } from './scribble';
@@ -1319,7 +1320,7 @@ export class InkView extends FileView {
       if (this.plugin.settings.snapShapes && g.t !== 'ellipse') {
         const { targets, step } = this.snapTargets(r.from.id);
         // the shape's own other corners count too, so a side can be made level by eye
-        [x, y] = snapPoint(x, y, targets, 10 / this.cam.z, step, step ? Math.min(step * 0.3, 8 / this.cam.z) : 0);
+        [x, y] = snapPoint(x, y, targets, 10 / this.cam.z, step, step ? Math.min(step.step * 0.3, 8 / this.cam.z) : 0);
       }
       let geom = moveVertex(g, r.index, x, y);
       // a line's dragged end levels, stands upright or goes diagonal when nearly so
@@ -1411,6 +1412,14 @@ export class InkView extends FileView {
         const g = guide(box, dx, dy, others.slice(0, 400), xs, [], 5 / z);
         dx = g.dx; dy = g.dy;
         this.guides = g.gx !== null || g.gy !== null ? { gx: g.gx, gy: g.gy } : null;
+        // shapes land on the paper's points, on grid, dot and isometric paper alike (1.15.4)
+        const lattice = this.plugin.settings.snapShapes ? latticeOf(this.doc.paper, this.doc.size) : null;
+        if (lattice) {
+          const corners: number[] = [];
+          for (const st of this.selected()) if (st.geom) corners.push(...(st.geom.t === 'ellipse' ? [st.geom.c[0] ?? 0, st.geom.c[1] ?? 0] : vertices(st.geom)));
+          const on = corners.length ? snapMove(corners, dx, dy, lattice, Math.min(lattice.step * 0.3, 12 / z)) : null;
+          if (on) { [dx, dy] = on; this.guides = null; }
+        }
       }
       this.moving.dx = dx;
       this.moving.dy = dy;
@@ -1915,17 +1924,16 @@ export class InkView extends FileView {
   }
 
   /** What a shape's corners may snap to: other shapes' corners and ends, and the paper's grid. */
-  private snapTargets(except: string | null): { targets: number[]; step: number | null } {
+  private snapTargets(except: string | null): { targets: number[]; step: Lattice | null } {
     const targets: number[] = [];
     for (const s of this.doc.strokes) if (s.geom && s.id !== except && s.geom.t !== 'ellipse') targets.push(...vertices(s.geom));
-    const step = this.doc.paper === 'grid' || this.doc.paper === 'dots' ? this.doc.size : null;
-    return { targets, step };
+    return { targets, step: latticeOf(this.doc.paper, this.doc.size) };
   }
 
   private snapShape(g: Geom, except: string | null): Geom {
     if (!this.plugin.settings.snapShapes) return g;
     const { targets, step } = this.snapTargets(except);
-    const out = snapGeom(g, targets, 10 / this.cam.z, step, step ? Math.min(step * 0.3, 8 / this.cam.z) : 0);
+    const out = snapGeom(g, targets, 10 / this.cam.z, step, step ? Math.min(step.step * 0.3, 8 / this.cam.z) : 0);
     // a line snapped at both ends may have lost its level: level it again from its start
     if (out.t === 'line' && g.t === 'line') { const [ax = 0, ay = 0, bx = 0, by = 0] = out.p; return { ...out, p: snapLine(ax, ay, bx, by) }; }
     return out;

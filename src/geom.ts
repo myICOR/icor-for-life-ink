@@ -137,21 +137,67 @@ export function snapLine(ax: number, ay: number, bx: number, by: number): number
   return [r1(ax), r1(ay), r1(ax + len * Math.cos(a)), r1(ay + len * Math.sin(a))];
 }
 
-/** A point pulled to the nearest of `targets` [x, y, …] within `reach`, else to the paper's grid step within
- *  `gridReach` (when a step is given), else left where it is. */
-export function snapPoint(x: number, y: number, targets: number[], reach: number, step: number | null, gridReach: number): [number, number] {
+/** The points a shape can snap to on the paper (1.15.4): a square grid (grid and dot paper), or the meeting points of
+ *  isometric paper's three line families, which lie `step` apart across and step/√3 apart down, every other row
+ *  shifted by half. */
+export interface Lattice { iso: boolean; step: number }
+
+export function latticeOf(paper: string, size: number): Lattice | null {
+  if (paper === 'grid' || paper === 'dots') return { iso: false, step: size };
+  if (paper === 'isometric') return { iso: true, step: size };
+  return null;
+}
+
+/** The lattice point nearest (x, y). */
+export function latticePoint(x: number, y: number, l: Lattice): [number, number] {
+  const s = l.step;
+  if (!l.iso) return [Math.round(x / s) * s, Math.round(y / s) * s];
+  // x = i·s, y = m·s/√3, with i and m both even or both odd (where the upright line and both slants cross)
+  const h = s / Math.sqrt(3);
+  let best: [number, number] = [x, y], bd = Infinity;
+  const i0 = Math.round(x / s);
+  for (let i = i0 - 1; i <= i0 + 1; i++) {
+    const m0 = Math.round((y / h - i) / 2) * 2 + i;
+    for (const m of [m0 - 2, m0, m0 + 2]) {
+      const px = i * s, py = m * h, d = Math.hypot(px - x, py - y);
+      if (d < bd) { bd = d; best = [px, py]; }
+    }
+  }
+  return best;
+}
+
+/** A point pulled to the nearest of `targets` [x, y, …] within `reach`, else to the paper within `gridReach` (a square
+ *  grid pulls each axis to its nearest line; isometric paper pulls to its nearest meeting point), else left where it
+ *  is. A bare number is a square grid of that step. */
+export function snapPoint(x: number, y: number, targets: number[], reach: number, step: number | Lattice | null, gridReach: number): [number, number] {
   let best: [number, number] | null = null, bd = reach;
   for (let i = 0; i < targets.length; i += 2) { const d = Math.hypot((targets[i] ?? 0) - x, (targets[i + 1] ?? 0) - y); if (d <= bd) { bd = d; best = [targets[i] ?? 0, targets[i + 1] ?? 0]; } }
   if (best) return best;
-  if (step) {
-    const gx = Math.round(x / step) * step, gy = Math.round(y / step) * step;
+  const l = typeof step === 'number' ? { iso: false, step } : step;
+  if (l && l.step > 0) {
+    const [gx, gy] = latticePoint(x, y, l);
+    if (l.iso) return Math.hypot(gx - x, gy - y) <= gridReach ? [gx, gy] : [x, y];
     return [Math.abs(gx - x) <= gridReach ? gx : x, Math.abs(gy - y) <= gridReach ? gy : y];
   }
   return [x, y];
 }
 
+/** Moving shapes by (dx, dy) (1.15.4, Tom: "in isometric, rearranging shapes doesn't snap to isometric intersection
+ *  points"): the move nudged so the corner that lands nearest a paper point lands on it, when within `reach`; null
+ *  when none is close. `corners` are the shapes' corners [x, y, …] before the move. */
+export function snapMove(corners: number[], dx: number, dy: number, l: Lattice, reach: number): [number, number] | null {
+  let best: [number, number] | null = null, bd = reach;
+  for (let i = 0; i < corners.length; i += 2) {
+    const x = (corners[i] ?? 0) + dx, y = (corners[i + 1] ?? 0) + dy;
+    const [gx, gy] = latticePoint(x, y, l);
+    const d = Math.hypot(gx - x, gy - y);
+    if (d <= bd) { bd = d; best = [dx + gx - x, dy + gy - y]; }
+  }
+  return best;
+}
+
 /** A shape with every corner and end snapped (ellipses snap their centre), for a freshly drawn shape. */
-export function snapGeom(g: Geom, targets: number[], reach: number, step: number | null, gridReach: number): Geom {
+export function snapGeom(g: Geom, targets: number[], reach: number, step: number | Lattice | null, gridReach: number): Geom {
   if (g.t === 'ellipse') { const [x, y] = snapPoint(g.c[0] ?? 0, g.c[1] ?? 0, [], 0, step, gridReach); return { ...g, c: [x, y] }; }
   const p: number[] = [];
   for (let i = 0; i < g.p.length; i += 2) p.push(...snapPoint(g.p[i] ?? 0, g.p[i + 1] ?? 0, targets, reach, step, gridReach));
