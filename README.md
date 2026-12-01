@@ -22,8 +22,9 @@ Part of the [ICOR for Life](https://myicor.com) suite.
   redo.
 - **Shapes.** Draw a rough line, circle, rectangle or triangle and hold the pen
   still at the end: it snaps to a clean shape.
-- **To text.** The page, or what the lasso holds, read by your own AI (with
-  ICOR AI Chat) and shown right there as typed text.
+- **To text.** The page, or what the lasso holds, read by the AI you choose
+  (Claude, Gemini or GPT, with your own key) and shown right there as typed
+  text. On its own, on the iPad as on the computer.
 - **iPad first, with the Apple Pencil.** Pressure, tilt (laid flat it shades
   broader), every point it reports and the ones it predicts, so the ink keeps
   up with the tip, and hover on the iPads that have it.
@@ -76,6 +77,24 @@ Without the plugin, the note is still a note that shows your drawing.
 - **Folders**: where new notes go (`01 Inbox`), where Archive files them
   (`04 Notes/Handwriting`), and where the ink goes
   (`10 Files/Images/Handwriting`).
+- **Reading handwriting**: which AI To text asks (Claude, Gemini or GPT), its
+  key, and its model. The default is each provider's cheapest model that reads
+  pictures (`claude-haiku-5-5`, `gemini-2.5-flash-lite`, `gpt-5-nano`), a
+  fraction of a cent per page on your own account. The key is kept in
+  Obsidian's keychain on the device, never in a file or in the vault; add it on
+  each device you write on. Make one at
+  [Anthropic](https://platform.claude.com/settings/keys),
+  [Google AI Studio](https://aistudio.google.com/apikey) or
+  [OpenAI](https://platform.openai.com/api-keys).
+- **Spent with your key, and spending limits**: what To text has cost with your
+  key today and this month on this device, against a daily and a monthly limit
+  of Ink's own ($2 and $20 by default; 0 turns one off), apart from any limit
+  your provider has. Ink checks them before every reading and refuses one once
+  a limit is reached, and refuses a model it has no price for while a limit is
+  on. Each reading also shows what it cost and where today and the month stand.
+- **Your subscription first**: on a computer where ICOR AI Chat finds Claude
+  Code or Codex signed in, To text reads through that subscription and spends
+  nothing from your key.
 
 ## What it touches
 
@@ -85,12 +104,23 @@ Without the plugin, the note is still a note that shows your drawing.
   To text brings back, under `## AI Expansion`; one embed line at the end of
   a note you link the ink into, and a new note when you choose to type it up in
   one. Archive moves the note with Obsidian's own rename, so links follow.
+  One line per reading with your key in `usage.jsonl` in Ink's plugin folder:
+  the day, the AI and model, the tokens and what they cost. No text, no picture.
 - **Never** changes an SVG that is not an Ink file, and never deletes a note.
-- **Read with AI** and **To text** hand the note to ICOR AI Chat, a plugin of
-  its own, and only when you press them; the picture goes to the AI you set up
-  there.
+- **To text** sends a picture of the page, or of what the lasso holds, and
+  the instruction to read it, to the AI you chose in the settings, with your
+  own key: `api.anthropic.com`, `generativelanguage.googleapis.com` or
+  `api.openai.com`. Only when you press To text, and nothing else: no note
+  text, no other files, no telemetry. The provider bills your own account. On
+  Gemini's free tier, Google may use what you send to improve its products.
+- **With a subscription**, on a computer where ICOR AI Chat (a plugin of its
+  own) finds Claude Code or Codex, To text hands the picture to AI Chat's lead
+  bot instead, and nothing goes out from Ink itself.
+- **Without a key**, on a computer where ICOR AI Chat (a plugin of its own) can
+  show its AI a picture, To text and **Read with AI** hand the note to ICOR AI
+  Chat instead, only when you press them.
 
-**Ink itself makes no network connection and starts no process.**
+**That one request is Ink's only network connection; it starts no process.**
 
 ## Good to know
 

@@ -231,6 +231,15 @@
   color: var(--ik-text, var(--text-normal));
 }
 
+/* under a reading with a key: what it cost, and today and the month against the limits */
+.icor-ink__text-cost {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding-top: 8px;
+  border-top: 1px solid var(--ik-border, var(--background-modifier-border));
+}
+
 /* More colours: the system's colour field, invisible over its rainbow swatch, so a tap lands on the field itself */
 .icor-ink__more {
   position: relative;
