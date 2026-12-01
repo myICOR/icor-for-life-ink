@@ -28,7 +28,8 @@ import { altitudeOf, fingerDraws, freshSamples, hasTilt, inkPressure, pans, tapA
 import { repairSample } from './smooth';
 import type { Tool } from './input';
 import { isHandwritingNote, linkTarget } from './note';
-import { drawPath, strokePath } from './outline';
+import { inkPath } from './render';
+import { LiveTrace, tracesNib } from './trace';
 import { notebookHeight, paperMarks } from './paper';
 import { MODE_WORDS, PAPER_WORDS } from './settings';
 import { HIGHLIGHT_ALPHA, SHAPE_FILL_ALPHA, fromSvg, toSvg } from './svg';
@@ -141,7 +142,7 @@ export class InkView extends FileView {
   /** the stroke being drawn; `rough` is set once it has snapped to a shape, and keeps the stroke as drawn */
   /** the stroke being drawn; once it has snapped to a shape, `rough` keeps it as drawn, and `held` the shape as it
    *  snapped and where the pen was, so moving the pen still holding adjusts it (1.11.0) */
-  private drawing: { id: number; stroke: Stroke; rough?: Stroke; held?: { geom: Geom; at: [number, number] }; pieces?: number[][][]; last?: { pressure: number; tilted: boolean; altitude: number }; at?: number } | null = null;
+  private drawing: { id: number; stroke: Stroke; rough?: Stroke; held?: { geom: Geom; at: [number, number] }; trace?: LiveTrace<Path2D>; last?: { pressure: number; tilted: boolean; altitude: number }; at?: number } | null = null;
   /** an eraser gesture: whole strokes taken (`ids`), or, cutting, the path so far, the strokes it cut (`hit`, as they
    *  were) and what is left of each (`pieces`) */
   private erasing: { id: number; ids: Set<string>; path: number[]; hit: Map<string, { stroke: Stroke; at: number }>; pieces: Map<string, { stroke: Stroke; path: Path2D }[]> } | null = null;
@@ -778,6 +779,8 @@ export class InkView extends FileView {
       menu.addItem((i) => i.setTitle(`${sizeWord} ${mm} mm`).setChecked(Math.abs(inMm(this.doc.size) - mm) < 0.3).setSection('size')
         .onClick(() => void this.setPaper({ size: n })));
     }
+    // when a line looks wrong: what the device really sent for the last stroke, to paste into a message (1.15.1)
+    if (this.penLog.length) menu.addItem((i) => i.setTitle("Copy the last stroke's pen data").setIcon('clipboard-copy').setSection('help').onClick(() => void this.copyPenLog()));
     menu.showAtMouseEvent(ev);
   }
 
@@ -1002,7 +1005,7 @@ export class InkView extends FileView {
     if (this.kind === 'ink') stroke.nib = style.nib;
     ctx.globalAlpha = this.kind === 'pencil' ? pencilAlpha(stroke) : 1;
     ctx.fillStyle = this.inkColour(this.colour);
-    ctx.fill(new Path2D(strokePath(stroke)));
+    ctx.fill(inkPath(stroke));
   }
 
   /** The strokes To text reads: what the lasso holds, else the whole page. */
@@ -1219,7 +1222,7 @@ export class InkView extends FileView {
         // a shape's own handles: drag a corner, an end or a side (1.6.0)
         const v = vertexAt(shape.geom, p.x, p.y, HANDLE_REACH / this.cam.z);
         if (v >= 0) {
-          this.reshaping = { id: e.pointerId, index: v, from: shape, to: shape, path: new Path2D(drawPath(shape)) };
+          this.reshaping = { id: e.pointerId, index: v, from: shape, to: shape, path: inkPath(shape) };
           this.paint();
           return;
         }
@@ -1261,7 +1264,8 @@ export class InkView extends FileView {
       if (shades) stroke.tilt = [tiltOf(first.altitude)];
     }
     this.penLog = [[0, e.timeStamp, e.clientX, e.clientY, e.pressure, e.tiltX ?? 0, e.tiltY ?? 0, e.altitudeAngle ?? -1]];
-    this.drawing = { id: e.pointerId, stroke, pieces: [], last: first.pressure > 0 ? first : { ...first, pressure: 0 } };
+    this.dried = 0;
+    this.drawing = { id: e.pointerId, stroke, trace: new LiveTrace(() => new Path2D(), (into, part) => into.addPath(part)), last: first.pressure > 0 ? first : { ...first, pressure: 0 } };
     this.armHold(e.clientX, e.clientY);
     this.paintLive();
   }
@@ -1296,7 +1300,7 @@ export class InkView extends FileView {
       // a line's dragged end levels, stands upright or goes diagonal when nearly so
       if (geom.t === 'line') { const [ax = 0, ay = 0, bx = 0, by = 0] = geom.p; geom = { ...geom, p: r.index === 1 ? snapLine(ax, ay, bx, by) : (() => { const q = snapLine(bx, by, ax, ay); return [q[2] ?? 0, q[3] ?? 0, bx, by]; })() }; }
       r.to = { ...r.from, geom, pts: geomPts(geom) };
-      r.path = new Path2D(drawPath(r.to));
+      r.path = inkPath(r.to);
       this.paint();
       return;
     }
@@ -1310,7 +1314,7 @@ export class InkView extends FileView {
         const cx = t.box.x + t.box.w / 2, cy = t.box.y + t.box.h / 2;
         t.to = rotated(t.from, cx, cy, snapAngle(Math.atan2(p.y - cy, p.x - cx) - t.start));
       }
-      t.paths = new Map(t.to.map((s) => [s.id, new Path2D(drawPath(s))]));
+      t.paths = new Map(t.to.map((s) => [s.id, inkPath(s)]));
       this.paint();
       return;
     }
@@ -1349,14 +1353,9 @@ export class InkView extends FileView {
         d.stroke.pts.push(p.x, p.y, inkPressure(got.pressure, got.altitude, ev.pointerType === 'pen', !tilt));
         if (tilt) tilt.push(tiltOf(got.altitude));
       }
-      // where the pen is about to be, drawn ahead so the ink keeps up with the tip
+      // where the pen is about to be is no longer drawn (1.15.1): a guess redrawn every frame made the tip swing, the
+      // "jitter" seen on the iPad; MyScript keeps prediction off by default for the same reason
       this.predicted = [];
-      const ahead = typeof e.getPredictedEvents === 'function' ? e.getPredictedEvents() : [];
-      for (const ev of ahead) {
-        const p = this.toPage(ev.clientX, ev.clientY);
-        const got = sample(ev);
-        this.predicted.push(p.x, p.y, inkPressure(got.pressure, got.altitude, ev.pointerType === 'pen', !tilt));
-      }
       this.paintLive();
       return;
     }
@@ -1881,7 +1880,7 @@ export class InkView extends FileView {
       this.inkStyle(ctx, cc.stroke);
       this.inkDraw(ctx, cc.stroke, cc.path);
     }
-    if (this.drawing) { const st = this.drawing.stroke; this.inkStyle(ctx, st); this.inkDraw(ctx, st, new Path2D(drawPath(st, false))); }
+    if (this.drawing) { const st = this.drawing.stroke; this.inkStyle(ctx, st); this.inkDraw(ctx, st, this.livePath(st)); }
     ctx.globalAlpha = 1;
     ctx.globalCompositeOperation = 'source-over';
   }
@@ -1958,7 +1957,7 @@ export class InkView extends FileView {
         const pieces = cutPieces(s, er.path, r);
         if (!pieces) return;
         if (!er.hit.has(s.id)) er.hit.set(s.id, { stroke: s, at });
-        er.pieces.set(s.id, pieces.map((pts) => { const piece: Stroke = { ...plainInk(s), id: newId(), pts }; const tilt = tiltAlong(s, pts); if (tilt) piece.tilt = tilt; return { stroke: piece, path: new Path2D(drawPath(piece)) }; }));
+        er.pieces.set(s.id, pieces.map((pts) => { const piece: Stroke = { ...plainInk(s), id: newId(), pts }; const tilt = tiltAlong(s, pts); if (tilt) piece.tilt = tilt; return { stroke: piece, path: inkPath(piece) }; }));
         changed = true;
       });
     }
@@ -1988,7 +1987,7 @@ export class InkView extends FileView {
     const keep = new Map<string, { path: Path2D; box: Box; stroke: Stroke }>();
     for (const s of this.doc.strokes) {
       const have = this.cache.get(s.id);
-      keep.set(s.id, have && have.stroke === s ? have : { path: new Path2D(drawPath(s)), box: strokeBox(s), stroke: s });
+      keep.set(s.id, have && have.stroke === s ? have : { path: inkPath(s), box: strokeBox(s), stroke: s });
     }
     this.cache = keep;
   }
@@ -2068,6 +2067,55 @@ export class InkView extends FileView {
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
     ctx.stroke(path);
+  }
+
+  /** How many finished stretches of the stroke being drawn are already on the page canvas. */
+  private dried = 0;
+
+  /** The page canvas's transform, without clearing it. */
+  private pageTransform(ctx: CanvasRenderingContext2D) {
+    const { dpr } = this.size, z = this.cam.z;
+    ctx.setTransform(dpr * z, 0, 0, dpr * z, -this.cam.x * dpr * z, -this.cam.y * dpr * z);
+  }
+
+  /** Paints the stroke being drawn (1.15.1). Each finished stretch goes onto the page canvas once, as dry ink, and the
+   *  live canvas shows only the end still being drawn and where the pen is about to be: each frame costs the same,
+   *  however long the stroke grows, and no extra canvas takes the iPad's memory. */
+  private paintWet(ctx: CanvasRenderingContext2D, st: Stroke, trace: LiveTrace<Path2D>) {
+    const { kept, tail } = trace.step(st);
+    if (this.predicted.length) {
+      const pts = st.pts.slice(-9).concat(this.predicted);
+      const tilt = st.tilt ? [...st.tilt.slice(-3), ...Array<number>(this.predicted.length / 3).fill(st.tilt[st.tilt.length - 1] ?? 0)] : undefined;
+      tail.addPath(inkPath({ ...st, pts, ...(tilt ? { tilt } : {}) }, false));
+    }
+    if (this.dried < kept.length) {
+      const b = this.base.getContext('2d');
+      if (b) {
+        this.pageTransform(b);
+        this.inkStyle(b, st);
+        for (let i = this.dried; i < kept.length; i++) { const part = kept[i]; if (part) b.fill(part); }
+        b.globalAlpha = 1;
+        b.globalCompositeOperation = 'source-over';
+      }
+      this.dried = kept.length;
+    }
+    const last = kept[kept.length - 1];
+    if (st.kind === 'pencil' && last) {
+      // see-through ink: the end leaves out what the last dry stretch already covers, so the seam is not darker
+      ctx.fillStyle = '#000';
+      ctx.globalAlpha = 1;
+      ctx.fill(last);
+      ctx.globalCompositeOperation = 'source-out';
+    }
+    this.inkStyle(ctx, st);
+    if (st.kind === 'pencil' && last) ctx.globalCompositeOperation = 'source-out';
+    ctx.fill(tail);
+  }
+
+  /** The stroke being drawn as one path: its finished stretches kept, only the end traced anew (1.15.1). */
+  private livePath(st: Stroke): Path2D {
+    const trace = this.drawing?.trace;
+    return trace && tracesNib(st) ? trace.path(st) : inkPath(st, false);
   }
 
   /** Copies the last stroke's pen samples as JSON (1.15.0): each row is [kind, time, x, y, pressure, tiltX, tiltY,
@@ -2194,6 +2242,13 @@ export class InkView extends FileView {
       if (shift) { ctx.save(); ctx.translate(mv.dx, mv.dy); this.inkDraw(ctx, c.stroke, c.path); ctx.restore(); }
       else this.inkDraw(ctx, c.stroke, c.path);
     }
+    // the stroke being drawn: its dry stretches belong on the page too (1.15.1)
+    const d = this.drawing;
+    if (d?.trace && tracesNib(d.stroke)) {
+      this.inkStyle(ctx, d.stroke);
+      for (const part of d.trace.parts) ctx.fill(part);
+      this.dried = d.trace.parts.length;
+    }
 
     ctx.globalAlpha = 1;
     ctx.globalCompositeOperation = 'source-over';
@@ -2265,18 +2320,20 @@ export class InkView extends FileView {
     const ctx = this.prepare(this.live);
     if (!ctx) return;
     const t = this.colours();
-    if (this.drawing) {
+    if (this.drawing && this.drawing.trace && tracesNib(this.drawing.stroke)) {
+      this.paintWet(ctx, this.drawing.stroke, this.drawing.trace);
+      ctx.globalAlpha = 1;
+      ctx.globalCompositeOperation = 'source-over';
+    } else if (this.drawing) {
       const st = this.drawing.stroke;
       this.inkStyle(ctx, st);
-      // the finished pieces come from the cache and never change; only the tail is worked out again (1.15.0)
-      const pieces = st.shape ? undefined : this.drawing.pieces;
-      const path = new Path2D(drawPath(st, false, pieces));
+      const path = this.livePath(st);
       // where the pen is about to be: a short stretch from the last real samples, drawn with the rest in one fill and
       // gone next frame, so a guess never enters the cache
       if (this.predicted.length && !st.shape && !drawnAsLine(st)) {
         const tail = st.pts.slice(-9);
         const tilt = st.tilt ? [...st.tilt.slice(-3), ...Array<number>(this.predicted.length / 3).fill(st.tilt[st.tilt.length - 1] ?? 0)] : undefined;
-        path.addPath(new Path2D(drawPath({ ...st, pts: tail.concat(this.predicted), ...(tilt ? { tilt } : {}) }, false)));
+        path.addPath(inkPath({ ...st, pts: tail.concat(this.predicted), ...(tilt ? { tilt } : {}) }, false));
       }
       this.inkDraw(ctx, st, path);
       ctx.globalAlpha = 1;

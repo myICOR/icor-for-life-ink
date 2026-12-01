@@ -4,6 +4,9 @@
 import { segDist } from './geometry';
 import type { Stroke } from './model';
 
+/** The longest a scribble can be, in page units: about two words of handwriting. */
+const MAX_SCRIBBLE = 240;
+
 /** True when the stroke's points go back and forth along one axis at least four times (five passes or more). */
 export function isScribble(pts: number[]): boolean {
   const n = pts.length / 3;
@@ -25,6 +28,12 @@ export function isScribble(pts: number[]): boolean {
   }
   const extent = hi - lo;
   if (extent < 8 || len < 3.5 * extent) return false;
+  // compact, as a scribble over a word or two is (1.15.1, Tom: "if I release the pen it deletes everything"): a long
+  // sketching line that loops back and forth over the page is drawing, not a scribble
+  if (extent > MAX_SCRIBBLE) return false;
+  let across = 0;
+  for (let i = 0; i < pts.length; i += 3) across = Math.max(across, Math.abs(((pts[i] ?? 0) - mx) * -uy + ((pts[i + 1] ?? 0) - my) * ux));
+  if (2 * across > 0.7 * extent) return false;
   // turns, counted only when the pen has gone back a quarter of the way, so a wobble is not a turn
   const h = 0.25 * extent;
   let dir = 0, turns = 0, top = proj[0] ?? 0, bottom = proj[0] ?? 0;
@@ -62,9 +71,20 @@ export function scribbleTargets(scribble: Stroke, strokes: Stroke[]): string[] {
         for (let j = 3; j < p.length; j += 3) if (segDist(x, y, p[j - 3] ?? 0, p[j - 2] ?? 0, p[j] ?? 0, p[j + 1] ?? 0) <= reach) { touches = true; break; }
       }
     }
-    if (touches && inside >= 0.6 * n) out.push(s.id);
+    if (touches && inside >= 0.6 * n && covered(s, p, scribble.width) >= 0.3 * n) out.push(s.id);
   }
   return out;
+}
+
+/** How many of a stroke's points the scribble's passes come near: what it really covers, not only its outer box. */
+function covered(s: Stroke, p: number[], width: number): number {
+  const reach = (width + s.width) / 2 + 4;
+  let n = 0;
+  for (let i = 0; i < s.pts.length; i += 3) {
+    const x = s.pts[i] ?? 0, y = s.pts[i + 1] ?? 0;
+    for (let j = 3; j < p.length; j += 3) if (segDist(x, y, p[j - 3] ?? 0, p[j - 2] ?? 0, p[j] ?? 0, p[j + 1] ?? 0) <= reach) { n++; break; }
+  }
+  return n;
 }
 
 /** A highlight held still at its end: the straight line from where it began to where it ends, level when it is

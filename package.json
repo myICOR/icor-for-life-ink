@@ -1,6 +1,6 @@
 {
   "name": "icor-for-life-ink",
-  "version": "1.15.0",
+  "version": "1.15.1",
   "private": true,
   "description": "ICOR for Life - Ink - handwritten notes: a notebook or an infinite canvas, lined, grid or dotted paper, a pen with pressure; new notes land in the inbox to be processed by hand or by AI.",
   "license": "PolyForm-Shield-1.0.0",
@@ -10,7 +10,7 @@
     "dev": "node esbuild.config.mjs",
     "typecheck": "tsc --noEmit",
     "lint": "eslint src styles.css",
-    "test": "node --test test/*.test.mjs",
+    "test": "node -e \"require('fs').rmSync('test/build',{recursive:true,force:true})\" && node --test test/*.test.mjs",
     "gate": "npm run typecheck && npm run build && npm run lint && npm test"
   },
   "dependencies": {
