@@ -2,6 +2,12 @@
 
 All notable changes to ICOR Ink. Versions follow [Semantic Versioning](https://semver.org/).
 
+## [1.15.2] - 2026-12-01
+
+### Fixed
+
+- **The eraser no longer freezes Obsidian** (Tom on the iPad: "the moment I touch a line obsidian freezes and about 30 seconds later it catches up"). The eraser that cuts worked out every touched stroke again, against its whole path so far, for every pen sample: up to 240 times a second, with more work each time, until the iPad locked up. Now each stroke it touches keeps what is already gone, each frame looks only at the eraser's newest stretch, and only strokes that changed get new pieces, at most once a frame. Erasing across a full page in an iPad simulator now runs at about 60 frames a second. A pencil's shading stays with each piece as before.
+
 ## [1.15.1] - 2026-12-01
 
 ### Fixed
