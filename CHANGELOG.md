@@ -2,6 +2,12 @@
 
 All notable changes to ICOR Ink. Versions follow [Semantic Versioning](https://semver.org/).
 
+## [1.15.3] - 2026-12-01
+
+### Fixed
+
+- **The paper syncs with the ink** (Tom: "the page background grid, lines etc is not syncing. on iPad I have isometric while on my local version I have lines"). When a note's ink file changed on another device, an open note took only its strokes and kept its own paper, pages, paper colour and PDF, then wrote those back over the other device's choice at its next save. Now it takes the other device's sheet with the strokes, unless it has a paper change of its own that is not saved yet.
+
 ## [1.15.2] - 2026-12-01
 
 ### Fixed

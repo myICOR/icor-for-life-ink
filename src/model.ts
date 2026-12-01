@@ -224,6 +224,23 @@ export function plainInk(s: Stroke): Stroke {
   return out;
 }
 
+/** How a note's sheet looks, everything but its ink (1.15.3): mode, paper and its size, page width, pages, paper colour
+ *  and the PDF, as one comparable string. */
+export function sheetKey(d: InkDoc): string {
+  return JSON.stringify([d.mode, d.paper, d.size, d.width, d.page ?? null, d.paperColour ?? null, d.pdf ?? null, d.pdfHeights ?? null]);
+}
+
+/** `into` with the sheet of `from` (1.15.3, Tom: "the page background grid, lines etc is not syncing"): a change from
+ *  another device brought only its strokes, and the next save here wrote this device's paper back over it. */
+export function withSheet(into: InkDoc, from: InkDoc): InkDoc {
+  const out: InkDoc = { ...into, mode: from.mode, paper: from.paper, size: from.size, width: from.width };
+  delete out.page; delete out.paperColour; delete out.pdf; delete out.pdfHeights;
+  if (from.page) out.page = from.page;
+  if (from.paperColour) out.paperColour = from.paperColour;
+  if (from.pdf) { out.pdf = from.pdf; out.pdfHeights = (from.pdfHeights ?? []).slice(); }
+  return out;
+}
+
 /** Anything read back from a file, made into a valid stroke, or null when it cannot be one. */
 export function normaliseStroke(raw: unknown): Stroke | null {
   if (!raw || typeof raw !== 'object') return null;
