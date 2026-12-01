@@ -3,7 +3,7 @@
  * again exactly as it was drawn. The picture is made from the points, never the other way round; reading takes the
  * points only. Obsidian Sync carries an SVG as an image, which it syncs by default. Pure. */
 import { unionBox } from './geometry';
-import { INK_HEX_ON_DARK, PAPER_HEX, drawnAsLine, hexOf, isColour, normaliseDoc, pageHeight, paintOrder, pencilAlpha } from './model';
+import { INK_HEX_ON_DARK, PAPER_HEX, drawnAsLine, hexOf, isColour, normaliseDoc, pageHeight, paintOrder, pdfTops, pencilAlpha } from './model';
 import type { InkDoc as Doc, StrokeColour } from './model';
 import type { InkDoc } from './model';
 import { centerline, drawPath, strokePath } from './outline';
@@ -18,7 +18,8 @@ const unescape = (s: string) => s.replace(/&lt;/g, '<').replace(/&gt;/g, '>').re
 export function frame(doc: InkDoc): { x: number; y: number; w: number; h: number } {
   const box = unionBox(doc.strokes);
   if (doc.mode === 'notebook') {
-    // with pages, whole pages, so the picture prints as sheets (1.8.0)
+    // on a PDF, all its pages (1.13.0); with pages, whole pages, so the picture prints as sheets (1.8.0)
+    if (doc.pdf && doc.pdfHeights?.length) return { x: 0, y: 0, w: doc.width, h: Math.max(pdfTops(doc.pdfHeights).end, box ? Math.ceil(box.y + box.h + MARGIN) : 0) };
     const ph = pageHeight(doc);
     if (ph) return { x: 0, y: 0, w: doc.width, h: ph * Math.max(1, Math.ceil((box ? box.y + box.h : 1) / ph)) };
     const h = Math.max(box ? box.y + box.h + MARGIN : 0, doc.size * 8);
@@ -48,7 +49,7 @@ function fileHex(c: StrokeColour, doc: Pick<Doc, 'paperColour'>): string {
 export function toSvg(doc: InkDoc): string {
   const f = frame(doc);
   const hex = (c: StrokeColour) => fileHex(c, doc);
-  const data = { version: doc.version, mode: doc.mode, paper: doc.paper, size: doc.size, width: doc.width, ...(doc.page ? { page: doc.page } : {}), ...(doc.paperColour ? { paperColour: doc.paperColour } : {}), strokes: doc.strokes };
+  const data = { version: doc.version, mode: doc.mode, paper: doc.paper, size: doc.size, width: doc.width, ...(doc.page ? { page: doc.page } : {}), ...(doc.paperColour ? { paperColour: doc.paperColour } : {}), ...(doc.pdf ? { pdf: doc.pdf, pdfHeights: doc.pdfHeights ?? [] } : {}), strokes: doc.strokes };
   // highlights first, so in any viewer they lie under the ink as they do in Ink
   const paths = paintOrder(doc.strokes).map((s) => {
     const kind = s.kind ?? 'pen';

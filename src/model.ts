@@ -8,7 +8,8 @@ import { normaliseGeom } from './geom';
 export const MODES = ['notebook', 'canvas'] as const;
 export type Mode = (typeof MODES)[number];
 
-export const PAPERS = ['blank', 'lines', 'grid', 'dots'] as const;
+/** The papers; margin, cornell, isometric and music came in 1.10.0 with the schema's `paper` options. */
+export const PAPERS = ['blank', 'lines', 'grid', 'dots', 'margin', 'cornell', 'isometric', 'music'] as const;
 export type Paper = (typeof PAPERS)[number];
 
 /** The ink colours by name. The view paints each from a theme variable, the file from the hex in INK_HEX. */
@@ -135,7 +136,19 @@ export interface InkDoc {
   page?: PageSize;
   /** the paper's colour (1.8.0); absent follows the theme */
   paperColour?: PaperColour;
+  /** a PDF in the vault as the notebook's pages (1.13.0): its path, and each page's height in page units at the
+   *  notebook's width, so the file is page-shaped even where the PDF has not arrived */
+  pdf?: string;
+  pdfHeights?: number[];
   strokes: Stroke[];
+}
+
+/** Where each PDF page begins, top to bottom, and where the last one ends. */
+export function pdfTops(heights: number[]): { tops: number[]; end: number } {
+  const tops: number[] = [];
+  let y = 0;
+  for (const h of heights) { tops.push(y); y += h; }
+  return { tops, end: y };
 }
 
 /** A notebook page's height in page units, or null for one endless page. */
@@ -243,5 +256,9 @@ export function normaliseDoc(raw: unknown): InkDoc {
   };
   if (isPageSize(r.page)) out.page = r.page;
   if (isPaperColour(r.paperColour)) out.paperColour = r.paperColour;
+  if (typeof r.pdf === 'string' && /\.pdf$/i.test(r.pdf)) {
+    out.pdf = r.pdf;
+    if (Array.isArray(r.pdfHeights) && r.pdfHeights.length < 5000 && r.pdfHeights.every((h) => typeof h === 'number' && h > 10 && h < 100000)) out.pdfHeights = r.pdfHeights.map((h: number) => Math.round(h));
+  }
   return out;
 }

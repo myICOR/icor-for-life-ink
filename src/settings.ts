@@ -133,7 +133,7 @@ export function normaliseSettings(raw: unknown): InkSettings {
 }
 
 const MODE_WORDS: Record<Mode, string> = { notebook: 'Notebook', canvas: 'Canvas' };
-const PAPER_WORDS: Record<Paper, string> = { blank: 'Blank', lines: 'Lines', grid: 'Grid', dots: 'Dots' };
+const PAPER_WORDS: Record<Paper, string> = { blank: 'Blank', lines: 'Lines', grid: 'Grid', dots: 'Dots', margin: 'Lines with a margin', cornell: 'Cornell notes', isometric: 'Isometric', music: 'Music staves' };
 export { MODE_WORDS, PAPER_WORDS };
 
 export class InkSettingTab extends PluginSettingTab {

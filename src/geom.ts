@@ -175,3 +175,32 @@ export function insideGeom(g: Geom, x: number, y: number): boolean {
   }
   return inside;
 }
+
+/** The middle of a shape: a polygon's corners averaged, an ellipse's centre, a line's start (its fixed end). */
+export function centreOf(g: Geom): [number, number] {
+  if (g.t === 'ellipse') return [g.c[0] ?? 0, g.c[1] ?? 0];
+  if (g.t === 'line') return [g.p[0] ?? 0, g.p[1] ?? 0];
+  let x = 0, y = 0;
+  const n = g.p.length / 2;
+  for (let i = 0; i < g.p.length; i += 2) { x += g.p[i] ?? 0; y += g.p[i + 1] ?? 0; }
+  return [x / n, y / n];
+}
+
+/** A just-snapped shape adjusted while the pen still holds (1.11.0): a line's end follows the pen (levelled when
+ *  nearly level, upright or diagonal); any other shape grows or shrinks and turns about its middle, as far as the pen
+ *  has moved from where the shape snapped, in 15-degree steps when close to one. */
+export function adjustHeld(base: Geom, anchor: [number, number], at: [number, number]): Geom {
+  if (base.t === 'line') {
+    const [ax = 0, ay = 0] = base.p;
+    return { ...base, p: snapLine(ax, ay, at[0], at[1]) };
+  }
+  const [cx, cy] = centreOf(base);
+  const d0 = Math.hypot(anchor[0] - cx, anchor[1] - cy);
+  if (d0 < 4) return base;
+  const k = Math.max(0.2, Math.min(5, Math.hypot(at[0] - cx, at[1] - cy) / d0));
+  let a = Math.atan2(at[1] - cy, at[0] - cx) - Math.atan2(anchor[1] - cy, anchor[0] - cx);
+  a = Math.atan2(Math.sin(a), Math.cos(a));
+  const step = Math.PI / 12, near = (4 * Math.PI) / 180, snapped = Math.round(a / step) * step;
+  if (Math.abs(a - snapped) < near) a = snapped;
+  return geomRotated(geomScaled(base, cx, cy, k), cx, cy, a);
+}

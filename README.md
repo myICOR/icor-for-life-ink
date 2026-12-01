@@ -40,6 +40,15 @@ Part of the [ICOR for Life](https://myicor.com) suite.
   note: it is underlined with the note's name, a tap with the hand opens it,
   and the handwritten note lists its links, so backlinks and the graph see
   them. Send a selection's text to any note, with a link back to the ink.
+- **Write on a PDF.** In the paper menu, pick a PDF from the vault and its
+  pages become the notebook's pages, drawn sharply at any zoom; your ink stays
+  in the note's own file, the PDF is never changed.
+- **Writing magnifier.** Write large in a pane at the bottom and it lands
+  small on the page, in a box you see there; reach the end of the box and it
+  moves on, like a typewriter, then to the next line.
+- **Paper.** Blank, lines, lines with a margin, grid, dots, Cornell notes
+  (a cue column and, on pages, a summary at the foot), isometric and music
+  staves. Narrow or wide ruling is the line height in millimetres.
 - **Pages and paper.** A notebook can be one endless page or A4, Letter or A5
   sheets one after another, with a fresh sheet always waiting after the last
   one you wrote on and the page number at the bottom. Paper follows the theme,
@@ -50,7 +59,9 @@ Part of the [ICOR for Life](https://myicor.com) suite.
   comes out level (and nearly upright upright, nearly diagonal diagonal);
   closed shapes get a light tint inside. Tap a shape with the lasso and drag a
   corner, an end or a side to change it; on grid or dot paper, corners snap to
-  the paper and to other shapes.
+  the paper and to other shapes. Still holding after it snaps, move the pen
+  to grow, shrink or turn it, or to set a line's end. Moving a selection, it
+  lines up with the edges and middles of other ink, with a guide line.
 - **To text.** The page, or what the lasso holds, read by the AI you choose
   (Claude, Gemini or GPT, with your own key) and shown right there as typed
   text. On its own, on the iPad as on the computer.
@@ -77,7 +88,7 @@ lands in `01 Inbox/` and opens in Ink. Open it again from anywhere and it
 opens in Ink; the note icon in its header shows it as a note (its properties
 and `## AI Expansion`), the pen icon brings it back.
 
-Keys in Ink: P pen, N pencil, I ink, K highlighter, E eraser, L lasso, ⌘Z undo, ⇧⌘Z redo, Delete removes what
+Keys in Ink: P pen, N pencil, I ink, K highlighter, E eraser, L lasso, M magnifier, ⌘Z undo, ⇧⌘Z redo, Delete removes what
 the lasso holds, Space and drag pans, ⌘ and scroll (or a pinch) zooms.
 
 ## The files
@@ -139,6 +150,8 @@ Without the plugin, the note is still a note that shows your drawing.
   follow.
   One line per reading with your key in `usage.jsonl` in Ink's plugin folder:
   the day, the AI and model, the tokens and what they cost. No text, no picture.
+- **Reads** a PDF you choose to write on, to draw its pages (with Obsidian's
+  own PDF.js); it never changes the PDF.
 - **Never** changes an SVG that is not an Ink file, and never deletes a note.
 - **To text** sends a picture of the page, or of what the lasso holds, and
   the instruction to read it, to the AI you chose in the settings, with your
