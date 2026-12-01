@@ -59,8 +59,8 @@ Part of the [ICOR for Life](https://myicor.com) suite.
   the pen still at the end: it snaps to a clean shape. A nearly level line
   comes out level (and nearly upright upright, nearly diagonal diagonal);
   closed shapes get a light tint inside. Tap a shape with the lasso and drag a
-  corner, an end or a side to change it; on grid or dot paper, corners snap to
-  the paper and to other shapes. Still holding after it snaps, move the pen
+  corner, an end or a side to change it; on grid, dot or isometric paper,
+  corners snap to the paper and to other shapes, when drawn, dragged or moved. Still holding after it snaps, move the pen
   to grow, shrink or turn it, or to set a line's end. Moving a selection, it
   lines up with the edges and middles of other ink, with a guide line.
 - **To text.** The page, or what the lasso holds, read by the AI you choose
