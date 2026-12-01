@@ -1,5 +1,6 @@
 /* Geometry on strokes: bounds, the eraser's hit test, the lasso's selection, a move. Pure. */
 import type { Stroke } from './model';
+import { geomMoved } from './geom';
 
 export interface Box { x: number; y: number; w: number; h: number }
 
@@ -82,5 +83,7 @@ export function lassoSelect(strokes: Stroke[], loop: number[]): string[] {
 
 /** A stroke moved by (dx, dy), as a new stroke. */
 export function moved(s: Stroke, dx: number, dy: number): Stroke {
-  return { ...s, pts: s.pts.map((v, i) => (i % 3 === 0 ? v + dx : i % 3 === 1 ? v + dy : v)) };
+  const out: Stroke = { ...s, pts: s.pts.map((v, i) => (i % 3 === 0 ? v + dx : i % 3 === 1 ? v + dy : v)) };
+  if (s.geom) out.geom = geomMoved(s.geom, dx, dy);
+  return out;
 }

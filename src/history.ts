@@ -8,7 +8,11 @@ export type Step =
   | { kind: 'remove'; strokes: Stroke[]; at: number[] }
   | { kind: 'move'; ids: string[]; dx: number; dy: number }
   /** one stroke in place of another, at the same index: the shape converter's clean shape for the rough stroke */
-  | { kind: 'replace'; from: Stroke; to: Stroke };
+  | { kind: 'replace'; from: Stroke; to: Stroke }
+  /** strokes taken out and others put in where the first one was: the cutting eraser's pieces for the strokes it cut */
+  | { kind: 'swap'; removed: Stroke[]; at: number[]; added: Stroke[] }
+  /** strokes changed in place, same ids: resized, turned, recoloured (1.5.0) */
+  | { kind: 'edit'; before: Stroke[]; after: Stroke[] };
 
 export function apply(list: Stroke[], step: Step): Stroke[] {
   switch (step.kind) {
@@ -24,6 +28,17 @@ export function apply(list: Stroke[], step: Step): Stroke[] {
     }
     case 'replace':
       return list.map((s) => (s.id === step.from.id ? step.to : s));
+    case 'edit': {
+      const to = new Map(step.after.map((s) => [s.id, s]));
+      return list.map((s) => to.get(s.id) ?? s);
+    }
+    case 'swap': {
+      const gone = new Set(step.removed.map((s) => s.id));
+      const out = list.filter((s) => !gone.has(s.id));
+      const where = Math.min(out.length, ...(step.at.length ? step.at : [out.length]));
+      out.splice(where, 0, ...step.added);
+      return out;
+    }
   }
 }
 
@@ -45,6 +60,14 @@ export function revert(list: Stroke[], step: Step): Stroke[] {
       return apply(list, { kind: 'move', ids: step.ids, dx: -step.dx, dy: -step.dy });
     case 'replace':
       return list.map((s) => (s.id === step.to.id ? step.from : s));
+    case 'edit': {
+      const to = new Map(step.before.map((s) => [s.id, s]));
+      return list.map((s) => to.get(s.id) ?? s);
+    }
+    case 'swap': {
+      const gone = new Set(step.added.map((s) => s.id));
+      return revert(list.filter((s) => !gone.has(s.id)), { kind: 'remove', strokes: step.removed, at: step.at });
+    }
   }
 }
 

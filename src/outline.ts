@@ -3,30 +3,35 @@
  * <path>), so what you see is what is saved. Pure. */
 import { getStroke } from 'perfect-freehand';
 import type { Stroke } from './model';
+import { drawnAsLine } from './model';
+import { geomPath } from './geom';
 import { simplify } from './shapes';
 
-type Shape = Pick<Stroke, 'width' | 'pen' | 'pts'> & Partial<Pick<Stroke, 'kind' | 'shape'>>;
+type Shape = Pick<Stroke, 'width' | 'pen' | 'pts'> & Partial<Pick<Stroke, 'kind' | 'shape' | 'geom' | 'ps' | 'sm' | 'nib'>>;
 
 /** Each ink type's feel. A pen's pressure is real; a mouse's or finger's is simulated from its speed. A clean shape is
  *  an even line with sharp corners. */
 function options(s: Shape, last: boolean) {
   const simulatePressure = !s.pen;
   if (s.shape) return { size: s.width, thinning: 0, smoothing: 0.2, streamline: 0, simulatePressure: false, last };
+  // the pen card's pressure (twice the pen's own thinning at most, none at 0) and smoothing (1.7.0)
+  const k = (s.ps ?? 0.5) * 2;
+  const smooth = (base: number, lo: number, hi: number) => (s.sm === undefined ? base : lo + (hi - lo) * s.sm);
   if (s.kind === 'pencil') {
-    // graphite: a thin, even line that hardly swells with pressure (its look is the grain and the lighter tone)
-    return { size: s.width * 0.7, thinning: 0.12, smoothing: 0.6, streamline: 0.3, simulatePressure, last };
+    // graphite: a thin, even line that hardly swells with pressure (its look is the grain and the tone, which darkens)
+    return { size: s.width * 0.7, thinning: 0.12 * k, smoothing: smooth(0.6, 0.3, 0.9), streamline: smooth(0.3, 0.1, 0.7), simulatePressure, last };
   }
-  return { size: s.width, thinning: s.pen ? 0.6 : 0.5, smoothing: 0.5, streamline: s.pen ? 0.35 : 0.5, simulatePressure, last };
+  return { size: s.width, thinning: Math.min(0.95, (s.pen ? 0.6 : 0.5) * k), smoothing: smooth(0.5, 0.25, 0.85), streamline: smooth(s.pen ? 0.35 : 0.5, 0.1, 0.75), simulatePressure, last };
 }
-
-/** The broad nib's angle: held as a right hand holds a fountain pen, so a stroke up and to the right is a hairline and
- *  one down and to the right is at its broadest. */
-const NIB = (-45 * Math.PI) / 180;
 
 /** Ink, a fountain pen with a broad nib (1.1.1, Tom on the iPad: "always the same style"): the width follows the
  *  direction of the stroke, thick across the nib and a hairline along it, like calligraphy, and grows with pressure;
  *  the ends taper. Its own outline, because perfect-freehand's width follows pressure only. */
-export function nibOutline(s: Pick<Stroke, 'width' | 'pen' | 'pts'>, last = true): number[][] {
+export function nibOutline(s: Pick<Stroke, 'width' | 'pen' | 'pts'> & Partial<Pick<Stroke, 'nib' | 'ps'>>, last = true): number[][] {
+  // the broad nib's angle, fixed for the stroke: -45 degrees as a right hand holds a fountain pen (a stroke up and to
+  // the right is a hairline, one down and to the right at its broadest); the pen card sets it (1.7.0)
+  const NIB = ((s.nib ?? -45) * Math.PI) / 180;
+  const press = (s.ps ?? 0.5) * 2;
   const raw: number[][] = [];
   for (let i = 0; i < s.pts.length; i += 3) raw.push([s.pts[i] ?? 0, s.pts[i + 1] ?? 0, s.pen ? s.pts[i + 2] ?? 0.5 : 0.5]);
   // follow the hand a little behind it, and drop points closer than half a unit, so the edge stays smooth
@@ -56,7 +61,8 @@ export function nibOutline(s: Pick<Stroke, 'width' | 'pen' | 'pts'>, last = true
     tx /= len; ty /= len;
     // across the nib: |t × nib| is 1 when the stroke runs across the nib, 0 when along it
     const across = Math.abs(tx * dy - ty * dx);
-    const pressure = 0.55 + 0.7 * (q[i]![2] ?? 0.5);
+    // as before 1.7.0 at the pen's own pressure (0.55 to 1.25); the pen card widens or narrows that range
+    const pressure = 0.9 + 0.7 * ((q[i]![2] ?? 0.5) - 0.5) * press;
     const taper = Math.min(1, (i + 1) / 4, last ? (n - i) / 4 : 1);
     widths.push(Math.max(hair, (hair + (broad - hair) * across) * pressure * taper) / 2);
     normals.push([-ty, tx]);
@@ -131,7 +137,8 @@ export function centerline(s: Pick<Stroke, 'pts'>): string {
   return d;
 }
 
-/** The path that draws a stroke: the outline of freehand ink, or the line of a clean shape. */
+/** The path that draws a stroke: the outline of freehand ink, or the line of a clean shape or a highlight. */
 export function drawPath(s: Shape, last = true): string {
-  return s.shape ? centerline(s) : strokePath(s, last);
+  if (s.geom) return geomPath(s.geom, s.width);
+  return drawnAsLine(s) ? centerline(s) : strokePath(s, last);
 }

@@ -1,9 +1,9 @@
 /* The ink as a PNG, for an AI to read: dark ink on white, no paper lines (they only get in the way of reading), at
  * twice the page's size so small handwriting stays sharp. Made from the same paths as the file. */
-import { hexOf } from './model';
+import { drawnAsLine, hexOf, paintOrder, pencilAlpha } from './model';
 import type { InkDoc, Stroke } from './model';
-import { centerline, strokePath } from './outline';
-import { PENCIL_ALPHA, frame } from './svg';
+import { centerline, drawPath, strokePath } from './outline';
+import { HIGHLIGHT_ALPHA, SHAPE_FILL_ALPHA, frame } from './svg';
 import { unionBox } from './geometry';
 
 /** The tallest picture made in one piece; a longer notebook is scaled down to fit it. */
@@ -23,15 +23,17 @@ export async function renderPng(doc: InkDoc, strokes: Stroke[] = doc.strokes, sc
   ctx.fillStyle = '#ffffff';
   ctx.fillRect(0, 0, canvas.width, canvas.height);
   ctx.setTransform(s, 0, 0, s, -f.x * s, -f.y * s);
-  for (const stroke of strokes) {
+  for (const stroke of paintOrder(strokes)) {
     ctx.fillStyle = hexOf(stroke.colour);
-    ctx.globalAlpha = stroke.kind === 'pencil' ? PENCIL_ALPHA : 1;
-    if (stroke.shape) {
+    ctx.globalAlpha = stroke.kind === 'pencil' ? pencilAlpha(stroke) : stroke.kind === 'highlighter' ? HIGHLIGHT_ALPHA : 1;
+    if (drawnAsLine(stroke)) {
       ctx.strokeStyle = hexOf(stroke.colour);
       ctx.lineWidth = stroke.width;
       ctx.lineCap = 'round';
       ctx.lineJoin = 'round';
-      ctx.stroke(new Path2D(centerline(stroke)));
+      const path = new Path2D(stroke.geom ? drawPath(stroke) : centerline(stroke));
+      if (stroke.fill) { const a = ctx.globalAlpha; ctx.globalAlpha = a * SHAPE_FILL_ALPHA; ctx.fill(path); ctx.globalAlpha = a; }
+      ctx.stroke(path);
     } else ctx.fill(new Path2D(strokePath(stroke)));
   }
   ctx.globalAlpha = 1;

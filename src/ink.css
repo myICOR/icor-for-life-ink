@@ -126,6 +126,28 @@
   background: var(--ik-text, var(--text-normal));
 }
 
+/* the highlighter's widths: a short bar of its thickness (1.4.0) */
+.icor-ink__width.is-highlight {
+  width: 16px;
+  height: var(--w);
+  border-radius: calc(var(--w) / 2);
+  opacity: 0.55;
+}
+
+/* the eraser's sizes: an outlined circle of its size */
+.icor-ink__dot {
+  display: block;
+  width: var(--w);
+  height: var(--w);
+  border-radius: 50%;
+  border: 1.5px solid var(--ik-text, var(--text-normal));
+}
+
+/* a highlighter colour shows as it lies on the paper: see-through */
+.icor-ink__swatch.is-highlight {
+  opacity: 0.7;
+}
+
 .icor-ink__swatch {
   display: block;
   width: 14px;
@@ -321,4 +343,111 @@
 /* nothing in the view is text to select: a long press with the Pencil or a finger never starts a selection */
 .icor-ink {
   -webkit-user-select: none;
+}
+
+/* the bar under a selection (1.5.0): placed by the view at --x, --y over the page */
+.icor-ink__selbar {
+  position: absolute;
+  left: var(--x, 0);
+  top: var(--y, 0);
+  z-index: 3;
+  display: flex;
+  gap: 2px;
+  padding: 4px;
+}
+
+.icor-ink__selbar .is-danger {
+  color: var(--ik-danger, var(--text-error));
+}
+
+/* the chip after a loop drawn around ink: Select */
+.icor-ink__chip {
+  position: absolute;
+  left: var(--x, 0);
+  top: var(--y, 0);
+  z-index: 3;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.icor-ink__chip svg {
+  width: 14px;
+  height: 14px;
+}
+
+@media (pointer: coarse) {
+  .icor-ink__selbar .ik-icon-btn {
+    min-width: 44px;
+    min-height: 44px;
+  }
+}
+
+/* the pen card (1.7.0): under the pen button, a sample stroke, the pens and their sliders */
+.icor-ink__card {
+  position: absolute;
+  left: var(--x, 8px);
+  top: var(--y, 56px);
+  z-index: 4;
+  width: 280px;
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.icor-ink__sample {
+  display: block;
+  margin: 0 auto;
+  border-radius: var(--ik-radius-s, 6px);
+  background: var(--icor-ink-page, var(--background-primary));
+}
+
+.icor-ink__cardkinds {
+  display: flex;
+}
+
+.icor-ink__cardkinds button {
+  flex: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}
+
+.icor-ink__cardbody {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.icor-ink__sliderhead {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+}
+
+.icor-ink__slider input[type='range'] {
+  width: 100%;
+}
+
+.icor-ink__hands {
+  display: flex;
+  gap: 6px;
+}
+
+/* the eyedropper: a crosshair over the page while it waits for a tap */
+.icor-ink__live.is-picking {
+  cursor: crosshair;
+}
+
+/* "Page 2 of 5" while a notebook has pages (1.8.0) */
+.icor-ink__pages {
+  position: absolute;
+  left: 50%;
+  bottom: 12px;
+  transform: translateX(-50%);
+  z-index: 2;
+  padding: 4px 10px;
+  pointer-events: none;
 }

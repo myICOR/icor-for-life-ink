@@ -96,3 +96,35 @@ export function aiPrompt(notePath: string, pngPath: string): string {
     'Read the handwriting word for word, describe any sketch, diagram or picture, and write it under "## AI Expansion" in the note. Never change my ink. Then suggest what it connects to and ask before you file or link anything.',
   ].join('\n');
 }
+
+/** The section of a handwritten note that lists what its ink links to (1.9.0): Ink keeps it, so Obsidian's backlinks
+ *  and graph see the links drawn on the page. */
+export const LINKS_HEADING = '## Links in the ink';
+
+/** The note's text with its links section holding exactly `links` (as link texts), sorted; gone when there are none.
+ *  It sits just above `## AI Expansion` when there is one, else at the end. The person's words are never touched. */
+export function withInkLinks(text: string, links: string[]): string {
+  const want = [...new Set(links.filter((l) => l.trim()))].sort((a, b) => a.localeCompare(b));
+  const lines = text.split('\n');
+  const start = lines.findIndex((l) => l.trim() === LINKS_HEADING);
+  let body = text;
+  if (start >= 0) {
+    // the section runs to the next heading of the same or a higher level, or the end
+    let end = lines.length;
+    for (let i = start + 1; i < lines.length; i++) if (/^#{1,2}\s/.test(lines[i] ?? '')) { end = i; break; }
+    body = [...lines.slice(0, start), ...lines.slice(end)].join('\n');
+  }
+  body = body.replace(/\n{3,}/g, '\n\n');
+  if (!want.length) return body.replace(/\s*$/, '\n');
+  const block = `${LINKS_HEADING}\n\n${want.map((l) => `- [[${l}]]`).join('\n')}\n`;
+  const ai = body.search(new RegExp(`^${AI_HEADING}\\s*$`, 'm'));
+  if (ai >= 0) return `${body.slice(0, ai).replace(/\s*$/, '')}\n\n${block}\n${body.slice(ai)}`;
+  return `${body.replace(/\s*$/, '')}\n\n${block}`;
+}
+
+/** Another note's text with typed text read from handwriting added at its end (1.9.0), as a callout that names the
+ *  handwritten note it came from and the day, so it is clear it is the AI's reading and where the ink is. */
+export function withSentText(text: string, typed: string, fromName: string, when: string): string {
+  const quoted = typed.trim().split('\n').map((l) => `> ${l}`).join('\n');
+  return `${text.replace(/\s*$/, '')}\n\n> [!note] From [[${fromName}]], read on ${when}\n${quoted}\n`;
+}

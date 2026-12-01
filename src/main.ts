@@ -9,10 +9,10 @@
  * limits in usage.ts and recorded in usage.jsonl in Ink's own folder. Read with AI hands the note to ICOR AI Chat,
  * which is its own plugin with its own settings. */
 import { MarkdownView, Menu, Notice, Platform, Plugin, TFile, TFolder, arrayBufferToBase64, normalizePath, requestUrl } from 'obsidian';
-import type { WorkspaceLeaf } from 'obsidian';
+import type { Editor, WorkspaceLeaf } from 'obsidian';
 import { CHAT_ENGINE_KEY, WAIT_MS, aiSeesPictures, subscriptionFound, within } from './ask';
 import { emptyDoc } from './model';
-import { NOTE_LABEL, TYPE, aiPrompt, day, noteBase, noteText, transcribePrompt, withAiText, withContext } from './note';
+import { NOTE_LABEL, TYPE, aiPrompt, day, linkTarget, noteBase, noteText, transcribePrompt, withAiText, withContext, withInkLinks, withSentText } from './note';
 import { NotePicker } from './picker';
 import { PROVIDER, readAnswer, readRequest } from './reader';
 import type { Provider } from './reader';
@@ -56,6 +56,13 @@ export default class InkPlugin extends Plugin {
     this.addSettingTab(new InkSettingTab(this.app, this));
 
     this.addRibbonIcon('pen-line', 'New handwritten note', () => void this.newNote());
+    // handwriting inside any note (1.9.0): a new handwritten note embedded where the cursor is, open in Ink beside it
+    this.addCommand({ id: 'insert-here', name: 'Insert handwriting here', icon: 'pen-line', editorCallback: (editor, ctx) => void this.insertHere(editor, ctx.file ?? null) });
+    this.registerEvent(this.app.workspace.on('editor-menu', (menu, editor, info) => {
+      menu.addItem((i) => i.setTitle('Insert handwriting here').setIcon('pen-line').setSection('insert').onClick(() => void this.insertHere(editor, info.file ?? null)));
+    }));
+    // a double-click on ink embedded in any note opens it in Ink beside that note (1.9.0)
+    this.registerDomEvent(document, 'dblclick', (ev) => this.onEmbedDoubleClick(ev));
     this.addCommand({ id: 'new-note', name: 'New handwritten note', icon: 'pen-line', callback: () => void this.newNote() });
     this.addCommand({
       id: 'open-in-ink',
@@ -237,19 +244,96 @@ export default class InkPlugin extends Plugin {
 
   async newNote(): Promise<void> {
     try {
-      const s = this.settings, now = new Date();
-      await this.ensureFolder(s.inboxFolder);
-      await this.ensureFolder(s.inkFolder);
-      const notePath = this.freePath(s.inboxFolder, noteBase(now), 'md');
-      const base = notePath.replace(/^.*\//, '').replace(/\.md$/, '');
-      const inkPath = this.freePath(s.inkFolder, base, 'svg');
-      const inkName = inkPath.replace(/^.*\//, '');
-      await this.app.vault.create(inkPath, toSvg(emptyDoc(s.mode, s.paper, s.size)));
-      const note = await this.app.vault.create(notePath, noteText({ inkName, mode: s.mode, paper: s.paper, size: s.size, created: day(now) }));
+      const note = await this.makeNote();
       await this.openInInk(this.app.workspace.getLeaf('tab'), note);
     } catch (e) {
       new Notice(`The handwritten note could not be made: ${e instanceof Error ? e.message : String(e)}`);
     }
+  }
+
+  /** A new handwritten note and its ink file, in the inbox. */
+  private async makeNote(): Promise<TFile> {
+    const s = this.settings, now = new Date();
+    await this.ensureFolder(s.inboxFolder);
+    await this.ensureFolder(s.inkFolder);
+    const notePath = this.freePath(s.inboxFolder, noteBase(now), 'md');
+    const base = notePath.replace(/^.*\//, '').replace(/\.md$/, '');
+    const inkPath = this.freePath(s.inkFolder, base, 'svg');
+    const inkName = inkPath.replace(/^.*\//, '');
+    await this.app.vault.create(inkPath, toSvg(emptyDoc(s.mode, s.paper, s.size)));
+    return this.app.vault.create(notePath, noteText({ inkName, mode: s.mode, paper: s.paper, size: s.size, created: day(now) }));
+  }
+
+  /* ---------------------------------------------------------------- in every note (1.9.0) */
+
+  /** Insert handwriting here: a new handwritten note embedded at the cursor, so the drawing and, once read, its typed
+   *  text show right in this note; Ink opens beside it to write. */
+  async insertHere(editor: Editor, from: TFile | null): Promise<void> {
+    try {
+      const note = await this.makeNote();
+      const link = from ? this.app.metadataCache.fileToLinktext(note, from.path, true) : note.basename;
+      editor.replaceSelection(`![[${link}]]\n`);
+      await this.openInInk(this.app.workspace.getLeaf('split', 'vertical'), note);
+    } catch (e) {
+      new Notice(`The handwriting could not be inserted: ${e instanceof Error ? e.message : String(e)}`);
+    }
+  }
+
+  /** A double-click on ink embedded in a note (its picture, or the handwritten note itself) opens it in Ink. */
+  private onEmbedDoubleClick(ev: MouseEvent) {
+    const embed = ev.target instanceof HTMLElement ? ev.target.closest('.internal-embed') : null;
+    const src = embed?.getAttribute('src');
+    if (!src) return;
+    const from = this.app.workspace.getActiveFile()?.path ?? '';
+    const file = this.app.metadataCache.getFirstLinkpathDest(src.replace(/#.*$/, ''), from);
+    if (!file) return;
+    const note = file.extension === 'md' ? (this.isHandwriting(file) ? file : null) : file.extension === 'svg' ? this.noteForInk(file) : null;
+    if (!note) return;
+    ev.preventDefault();
+    void this.openInInk(this.app.workspace.getLeaf('split', 'vertical'), note);
+  }
+
+  /** The handwritten note whose ink file this is. */
+  noteForInk(ink: TFile): TFile | null {
+    const links = this.app.metadataCache.resolvedLinks;
+    for (const path in links) {
+      if (!links[path]?.[ink.path]) continue;
+      const f = this.app.vault.getAbstractFileByPath(path);
+      if (f instanceof TFile && this.isHandwriting(f) && linkTarget(this.app.metadataCache.getFileCache(f)?.frontmatter?.ink_file) && this.app.metadataCache.getFirstLinkpathDest(linkTarget(this.app.metadataCache.getFileCache(f)?.frontmatter?.ink_file) ?? '', f.path) === ink) return f;
+    }
+    return null;
+  }
+
+  /** Link what the lasso holds to a note: a tap on that ink opens it, and the handwritten note lists the link. */
+  linkSelection(view: InkView): void {
+    const note = view.file;
+    if (!note) return;
+    new NotePicker(this.app, {
+      placeholder: 'Link the selected writing to which note?',
+      exclude: note,
+      workbenchFirst: true,
+      onPick: async (target) => {
+        if (!target) return;
+        view.linkSelection(this.app.metadataCache.fileToLinktext(target, note.path, true));
+      },
+    }).open();
+  }
+
+  /** Read what the lasso holds with AI and add the text to another note, with a link back to the handwriting. */
+  sendSelection(view: InkView): void {
+    const note = view.file;
+    if (!note) return;
+    new NotePicker(this.app, {
+      placeholder: 'Send the selected writing, read as text, to which note?',
+      exclude: note,
+      workbenchFirst: true,
+      onPick: async (target) => { if (target) await this.toText(view, target); },
+    }).open();
+  }
+
+  /** The handwritten note's "Links in the ink" section, kept to what its ink links to now. */
+  async syncInkLinks(note: TFile, links: string[]): Promise<void> {
+    await this.app.vault.process(note, (text) => withInkLinks(text, links));
   }
 
   /** An ink file for a note that has none (its ink_file is empty or points nowhere), linked from the note. */
@@ -356,7 +440,7 @@ export default class InkPlugin extends Plugin {
    *  the picture there and nothing is spent from a key. A key's reading is checked against this device's spending limits
    *  before it goes out, and what it cost is recorded and shown. Without a key, on a computer where ICOR AI Chat can
    *  show its AI a picture, the lead bot reads it as before. */
-  async toText(view: InkView): Promise<void> {
+  async toText(view: InkView, sendTo: TFile | null = null): Promise<void> {
     const note = view.file;
     if (!note) return;
     const chat = this.chatPlugin();
@@ -411,7 +495,9 @@ export default class InkPlugin extends Plugin {
       if (!typed) throw new Error('the AI sent back no text');
       const when = day(new Date());
       await this.app.vault.process(note, (text) => withAiText(text, typed, when));
-      view.showText({ text: typed, note: `Read by ${who}, kept under AI Expansion`, cost: await this.costLines(spent, viaSubscription, limits) });
+      // sent to another note too (1.9.0): there as a callout naming the handwritten note it came from
+      if (sendTo) await this.app.vault.process(sendTo, (text) => withSentText(text, typed, this.app.metadataCache.fileToLinktext(note, sendTo.path, true), when));
+      view.showText({ text: typed, note: sendTo ? `Read by ${who}, sent to ${sendTo.basename} and kept under AI Expansion` : `Read by ${who}, kept under AI Expansion`, cost: await this.costLines(spent, viaSubscription, limits) });
     } catch (e) {
       if (view.readRun !== run) return;
       view.showText({ error: `It could not be read: ${e instanceof Error ? e.message : String(e)}`, cost: spent ? await this.costLines(spent, false, limits) : undefined });
