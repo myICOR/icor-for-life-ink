@@ -48,6 +48,14 @@
   cursor: default;
 }
 
+.icor-ink__live.is-hand {
+  cursor: grab;
+}
+
+.icor-ink__live.is-grabbing {
+  cursor: grabbing;
+}
+
 /* the toolbar floats over the paper, centred at the top */
 .icor-ink__bar {
   position: absolute;
@@ -91,6 +99,22 @@
 .icor-ink__bar .ik-seg svg {
   width: 16px;
   height: 16px;
+}
+
+/* the pen button and its dropdown read as one control: the chevron is narrow and sits close */
+.icor-ink__bar .ik-seg .icor-ink__pen {
+  padding-right: 2px;
+}
+
+.icor-ink__bar .ik-seg .icor-ink__pen-more {
+  min-width: 16px;
+  padding: 0 2px;
+  margin-left: -2px;
+}
+
+.icor-ink__bar .ik-seg .icor-ink__pen-more svg {
+  width: 12px;
+  height: 12px;
 }
 
 /* a width is shown as a dot of its size, a colour as a swatch of its ink */
@@ -260,7 +284,15 @@
   min-height: 44px;
 }
 
+.is-mobile .icor-ink__bar .ik-seg .icor-ink__pen-more {
+  min-width: 24px;
+}
+
 @media (pointer: coarse) {
+  .icor-ink__bar .ik-seg .icor-ink__pen-more {
+    min-width: 24px;
+  }
+
   .icor-ink__bar .ik-seg button,
   .icor-ink__bar .ik-icon-btn {
     min-width: 44px;

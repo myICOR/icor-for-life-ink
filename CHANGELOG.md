@@ -2,6 +2,13 @@
 
 All notable changes to ICOR Ink. Versions follow [Semantic Versioning](https://semver.org/).
 
+## [1.2.1] - 2026-12-01
+
+### Fixed
+- **Ink files are about a third the size, so Sync carries them faster** (Tom: "it takes forever, or never shows up at all"). A page of handwriting was 676 KB, nine tenths of it the drawn outline, and Sync uploads the whole file after every stroke. The outline now drops points that add nothing (it stays within a fifth of a pixel of the full one) and is written in shorter numbers. The same page is now 221 KB, and it looks the same. Older files shrink the next time you draw in them.
+- **Two devices drawing in one note no longer wipe each other's ink.** When Sync brings the other device's version while you have strokes not saved yet, Ink merges the two: their strokes come in, and what you added, erased or moved is kept on top. Before every save, Ink also checks whether the file changed and merges instead of writing over it.
+- **A note that arrives before its ink file waits for it.** Sync carries the note and its SVG one by one. If the note came first and opened in Ink, Ink made a new, empty ink file and pointed the note at it, which could then win over the real drawing. Now Ink shows "Waiting for the ink to arrive through Sync…" (read-only) and opens the drawing as soon as it lands.
+
 ## [1.1.1] - 2026-11-30
 
 ### Fixed

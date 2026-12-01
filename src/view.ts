@@ -15,8 +15,9 @@ import { History, apply as applyStep, removeStep } from './history';
 import type { Step } from './history';
 import { COLOURS, PAPERS, WIDTHS, emptyDoc, isMode, isPaper, isPicked, newId, paperSize, picked, roundPts } from './model';
 import type { Colour, InkDoc, Kind, Mode, Paper, Stroke, StrokeColour } from './model';
+import { mergeStrokes } from './merge';
 import { recognise } from './shapes';
-import { altitudeOf, fingerDraws, inkPressure, tapAction, toolFor } from './input';
+import { altitudeOf, fingerDraws, inkPressure, pans, tapAction, toolFor } from './input';
 import type { Tool } from './input';
 import { isHandwritingNote, linkTarget } from './note';
 import { drawPath } from './outline';
@@ -31,6 +32,7 @@ const TOOL_WORDS: Record<Tool, { label: string; icon: string; key: string }> = {
   pen: { label: 'Pen', icon: 'pen-line', key: 'P' },
   eraser: { label: 'Eraser', icon: 'eraser', key: 'E' },
   lasso: { label: 'Lasso', icon: 'lasso', key: 'L' },
+  hand: { label: 'Hand, to move the page', icon: 'hand', key: 'H' },
 };
 /** The ink types in the toolbar (Tom, 2026-11-30): each writes with the pen tool. */
 const KIND_WORDS: Record<Kind, { label: string; icon: string; key: string }> = {
@@ -58,6 +60,10 @@ export class InkView extends FileView {
   private doc: InkDoc = emptyDoc();
   private inkFile: TFile | null = null;
   private lastWritten = '';
+  /** the strokes of the file as last read or written here: what a merge with another device's file starts from */
+  private synced: Stroke[] = [];
+  /** the note names an ink file this device does not have yet (Sync brought the note first) */
+  private waiting = false;
   private dirty = false;
   private saveTimer: number | null = null;
   private readOnly = false;
@@ -144,6 +150,9 @@ export class InkView extends FileView {
     this.register(() => ro.disconnect());
     this.registerEvent(this.app.workspace.on('css-change', () => { this.theme = null; this.grains.clear(); this.paint(); }));
     this.registerEvent(this.app.vault.on('modify', (f) => { if (f === this.inkFile) void this.onInkChanged(); }));
+    this.registerEvent(this.app.vault.on('create', (f) => this.onFileArrived(f)));
+    this.registerEvent(this.app.vault.on('rename', (f) => this.onFileArrived(f)));
+    this.registerEvent(this.app.metadataCache.on('resolved', () => { if (this.waiting && this.file) this.onFileArrived(this.resolveInkOf(this.file)); }));
     this.registerEvent(this.app.metadataCache.on('changed', (f) => { if (f === this.file) this.onPropsChanged(); }));
     this.drawBar();
   }
@@ -168,6 +177,24 @@ export class InkView extends FileView {
       return;
     }
     let ink = this.resolveInk(file, fm.ink_file);
+    if (!ink && linkTarget(fm.ink_file)) {
+      // the note names its ink file, but it is not on this device yet: Sync carries the note and its SVG one by one.
+      // A new file here would be empty, and could win over the drawing on the other device, so wait for the real one
+      this.inkFile = null;
+      this.waiting = true;
+      this.readOnly = true;
+      this.doc = emptyDoc(this.plugin.settings.mode, this.plugin.settings.paper, this.plugin.settings.size);
+      this.synced = [];
+      this.takeProps(fm);
+      this.rebuildCache();
+      this.fit();
+      this.drawBar();
+      this.paint();
+      this.setStatus('Waiting for the ink to arrive through Sync…');
+      return;
+    }
+    this.waiting = false;
+    this.setStatus('');
     if (!ink) ink = await this.plugin.makeInkFile(file);
     this.inkFile = ink;
     const text = await this.app.vault.read(ink);
@@ -180,6 +207,7 @@ export class InkView extends FileView {
     } else {
       this.doc = parsed ?? emptyDoc(this.plugin.settings.mode, this.plugin.settings.paper, this.plugin.settings.size);
     }
+    this.synced = this.doc.strokes.slice();
     this.lastWritten = text;
     this.takeProps(fm);
     this.rebuildCache();
@@ -202,6 +230,10 @@ export class InkView extends FileView {
       const parsed: unknown = m ? parseYaml(m[1] ?? '') : null;
       return parsed && typeof parsed === 'object' ? (parsed as Record<string, unknown>) : {};
     } catch { return {}; }
+  }
+
+  private resolveInkOf(file: TFile): TFile | null {
+    return this.resolveInk(file, this.app.metadataCache.getFileCache(file)?.frontmatter?.ink_file);
   }
 
   private resolveInk(file: TFile, value: unknown): TFile | null {
@@ -233,19 +265,33 @@ export class InkView extends FileView {
   }
 
   private async onInkChanged() {
-    if (!this.inkFile || this.dirty) return;
+    if (!this.inkFile) return;
     const text = await this.app.vault.read(this.inkFile);
     if (text === this.lastWritten) return;
     const doc = fromSvg(text);
     if (!doc) return;
-    // a change from elsewhere (Sync, another window): take it, keep this note's paper from its properties
-    this.lastWritten = text;
-    const { mode, paper, size } = this.doc;
-    this.doc = { ...doc, mode, paper, size };
-    this.history.clear();
-    this.selection.clear();
+    // a change from elsewhere (Sync, another window): taken, merged with what this view has not saved yet, so neither
+    // device's strokes are lost; this note's paper stays as its properties say
+    this.takeRemote(text, doc.strokes);
     this.rebuildCache();
     this.paint();
+  }
+
+  /** Another device's file, merged into this view: its strokes, with this view's unsaved changes on top. */
+  private takeRemote(text: string, strokes: Stroke[]) {
+    const merged = this.dirty || this.saveTimer !== null ? mergeStrokes(this.synced, this.doc.strokes, strokes) : strokes;
+    this.doc = { ...this.doc, strokes: merged };
+    this.synced = strokes.slice();
+    this.lastWritten = text;
+    const ids = new Set(merged.map((s) => s.id));
+    for (const id of [...this.selection]) if (!ids.has(id)) this.selection.delete(id);
+  }
+
+  /** The ink file this note waits for has arrived (or the note was pointed at another): open it. */
+  private onFileArrived(f: unknown) {
+    if (!this.waiting || !this.file || !(f instanceof TFile) || f.extension !== 'svg') return;
+    const fm = this.app.metadataCache.getFileCache(this.file)?.frontmatter;
+    if (fm && this.resolveInk(this.file, fm.ink_file)) void this.onLoadFile(this.file);
   }
 
   private schedule() {
@@ -259,10 +305,18 @@ export class InkView extends FileView {
   async flush(): Promise<void> {
     if (this.saveTimer !== null) { window.clearTimeout(this.saveTimer); this.saveTimer = null; }
     if (!this.dirty || !this.inkFile || this.readOnly) return;
-    const text = toSvg(this.doc);
     this.dirty = false;
-    if (text === this.lastWritten) { this.setStatus(''); return; }
+    // the file may have changed since it was read here (Sync brought the other device's strokes): merge, never write
+    // over it
+    const onDisk = await this.app.vault.read(this.inkFile);
+    if (onDisk !== this.lastWritten) {
+      const theirs = fromSvg(onDisk);
+      if (theirs) { this.doc = { ...this.doc, strokes: mergeStrokes(this.synced, this.doc.strokes, theirs.strokes) }; this.rebuildCache(); this.paint(); }
+    }
+    const text = toSvg(this.doc);
+    if (text === onDisk) { this.lastWritten = text; this.synced = this.doc.strokes.slice(); this.setStatus(''); return; }
     this.lastWritten = text;
+    this.synced = this.doc.strokes.slice();
     await this.app.vault.modify(this.inkFile, text);
     this.setStatus('Saved');
   }
@@ -311,15 +365,17 @@ export class InkView extends FileView {
       return b;
     };
 
-    // pen, pencil and ink write; the eraser and the lasso edit
+    // one pen button with a dropdown for pen, pencil and ink (1.2.0, Tom); the eraser and the lasso edit; the hand moves
     const tools = bar.createDiv({ cls: 'ik-seg icor-ink__tools', attr: { role: 'group', 'aria-label': 'Tool' } });
-    for (const k of Object.keys(KIND_WORDS) as Kind[]) {
-      const w = KIND_WORDS[k];
-      const b = tools.createEl('button', { attr: { type: 'button', 'aria-label': `${w.label} (${w.key})`, 'aria-pressed': String(this.tool === 'pen' && this.kind === k) } });
-      setIcon(b, w.icon);
-      b.addEventListener('click', () => { this.kind = k; this.setTool('pen'); });
-    }
-    for (const t of ['eraser', 'lasso'] as Tool[]) {
+    const kw = KIND_WORDS[this.kind];
+    const pen = tools.createEl('button', { cls: 'icor-ink__pen', attr: { type: 'button', 'aria-label': `${kw.label} (${kw.key})`, 'aria-pressed': String(this.tool === 'pen') } });
+    setIcon(pen, kw.icon);
+    // a tap picks the pen; on the pen already, it opens the choice, like the second tap on a tool in a drawing app
+    pen.addEventListener('click', () => { if (this.tool === 'pen') this.kindMenu(pen); else this.setTool('pen'); });
+    const more = tools.createEl('button', { cls: 'icor-ink__pen-more', attr: { type: 'button', 'aria-label': 'Choose the pen type', 'aria-haspopup': 'menu' } });
+    setIcon(more, 'chevron-down');
+    more.addEventListener('click', () => this.kindMenu(pen));
+    for (const t of ['eraser', 'lasso', 'hand'] as Tool[]) {
       const w = TOOL_WORDS[t];
       const b = tools.createEl('button', { attr: { type: 'button', 'aria-label': `${w.label} (${w.key})`, 'aria-pressed': String(this.tool === t) } });
       setIcon(b, w.icon);
@@ -348,9 +404,9 @@ export class InkView extends FileView {
     }
     // any other colour: the system's own colour picker. The colour field itself is what the finger or the Pencil
     // taps (iPadOS opens a picker only for a real tap on it, never for a click made in code)
-    const more = colours.createEl('label', { cls: 'icor-ink__more', attr: { 'aria-label': 'More colours' } });
-    more.createSpan({ cls: 'icor-ink__swatch is-rainbow' });
-    const input = more.createEl('input', { cls: 'icor-ink__picker', attr: { type: 'color', 'aria-label': 'More colours' } });
+    const picker = colours.createEl('label', { cls: 'icor-ink__more', attr: { 'aria-label': 'More colours' } });
+    picker.createSpan({ cls: 'icor-ink__swatch is-rainbow' });
+    const input = picker.createEl('input', { cls: 'icor-ink__picker', attr: { type: 'color', 'aria-label': 'More colours' } });
     input.value = custom ?? '#7a5cff';
     input.addEventListener('input', () => this.pickColour(input.value));
     input.addEventListener('change', () => this.pickColour(input.value));
@@ -363,6 +419,18 @@ export class InkView extends FileView {
     const end = bar.createDiv({ cls: 'icor-ink__end' });
     const process = end.createEl('button', { cls: 'ik-btn ik-btn--sm ik-btn--marker', text: 'Process', attr: { type: 'button' } });
     process.addEventListener('click', (ev) => this.plugin.processMenu(this, ev));
+  }
+
+  /** Pen, pencil or ink, under the pen button: the choice writes at once. */
+  private kindMenu(anchor: HTMLElement) {
+    const menu = new Menu();
+    for (const k of Object.keys(KIND_WORDS) as Kind[]) {
+      const w = KIND_WORDS[k];
+      menu.addItem((i) => i.setTitle(w.label).setIcon(w.icon).setChecked(this.kind === k)
+        .onClick(() => { this.kind = k; this.setTool('pen'); }));
+    }
+    const r = anchor.getBoundingClientRect();
+    menu.showAtPosition({ x: r.left, y: r.bottom + 4 });
   }
 
   private paperMenu(ev: MouseEvent) {
@@ -511,7 +579,11 @@ export class InkView extends FileView {
       el.addEventListener(type, (e) => { e.stopPropagation(); if (type === 'touchmove') e.preventDefault(); }, { passive: false });
     }
     this.stage.addEventListener('keydown', (e) => this.key(e));
-    this.stage.addEventListener('keyup', (e) => { if (e.key === ' ') this.spaceDown = false; });
+    // the space bar is heard wherever the focus is while this view is the active one (after a toolbar tap the focus is
+    // on no element, and a focused button would take the space as a click), so holding it always grabs the page
+    this.registerDomEvent(window, 'keydown', (e) => this.windowKey(e, true), { capture: true });
+    this.registerDomEvent(window, 'keyup', (e) => this.windowKey(e, false), { capture: true });
+    this.registerDomEvent(window, 'blur', () => this.setSpace(false));
   }
 
   /** Keeps a pointer's moves coming here when it leaves the paper. A pointer the browser does not know (a synthetic
@@ -524,7 +596,9 @@ export class InkView extends FileView {
     this.stage.focus({ preventScroll: true });
     if (e.pointerType === 'pen') { this.hover = null; if (!this.plugin.penSeenHere) { this.plugin.notePenSeen(); this.drawBar(); } }
     if (e.pointerType === 'touch') this.tapDown(e);
-    const touchScrolls = e.pointerType === 'touch' && (!fingerDraws(this.plugin.settings.fingerDraws, this.plugin.penSeenHere) || this.touches.size > 0);
+    // the hand tool, the space bar or the middle button move the page; fingers then pan and pinch as two fingers do
+    const pan = pans(e, this.tool, this.spaceDown);
+    const touchScrolls = e.pointerType === 'touch' && (pan || !fingerDraws(this.plugin.settings.fingerDraws, this.plugin.penSeenHere) || this.touches.size > 0);
     if (e.pointerType === 'touch' && (touchScrolls || this.drawing)) {
       e.preventDefault();
       // a second finger while a finger draws: that stroke was a gesture, not ink
@@ -534,10 +608,11 @@ export class InkView extends FileView {
       this.startGesture();
       return;
     }
-    if (e.pointerType === 'mouse' && (e.button === 1 || this.spaceDown)) {
+    if (pan && e.pointerType !== 'touch') {
       e.preventDefault();
       this.capture(e.pointerId);
       this.panning = { id: e.pointerId, x: e.clientX, y: e.clientY, cam: { x: this.cam.x, y: this.cam.y } };
+      this.cursor();
       return;
     }
     if (e.button !== 0 && e.pointerType === 'mouse') return;
@@ -636,7 +711,7 @@ export class InkView extends FileView {
       this.touches.delete(e.pointerId);
       if (!this.drawing) { this.startGesture(); return; }
     }
-    if (this.panning?.id === e.pointerId) { this.panning = null; return; }
+    if (this.panning?.id === e.pointerId) { this.panning = null; this.cursor(); return; }
     if (this.drawing?.id === e.pointerId) {
       const { stroke, rough } = this.drawing;
       this.drawing = null;
@@ -756,7 +831,6 @@ export class InkView extends FileView {
     if (mod && k === 'z') { e.preventDefault(); if (e.shiftKey) this.redo(); else this.undo(); return; }
     if (mod && k === 'y') { e.preventDefault(); this.redo(); return; }
     if (mod || e.altKey) return;
-    if (e.key === ' ') { this.spaceDown = true; e.preventDefault(); return; }
     if ((e.key === 'Delete' || e.key === 'Backspace') && this.selection.size) { e.preventDefault(); this.deleteSelection(); return; }
     if (e.key === 'Escape' && this.selection.size) { this.selection.clear(); this.paint(); return; }
     if (k === 'p') { this.kind = 'pen'; this.setTool('pen'); }
@@ -764,6 +838,41 @@ export class InkView extends FileView {
     else if (k === 'i') { this.kind = 'ink'; this.setTool('pen'); }
     else if (k === 'e') this.setTool('eraser');
     else if (k === 'l') this.setTool('lasso');
+    else if (k === 'h') this.setTool('hand');
+  }
+
+  /** Keys while this view is the active one: the space bar held grabs the page; the tool keys work after a toolbar
+   *  tap too (the stage itself hears them when it has the focus). Typing in a field is left alone. */
+  private windowKey(e: KeyboardEvent, down: boolean) {
+    if (e.key === ' ' && !down) {
+      if (this.spaceDown) { e.preventDefault(); e.stopPropagation(); this.setSpace(false); }
+      return;
+    }
+    if (this.app.workspace.getActiveViewOfType(InkView) !== this || !this.containerEl.isShown()) return;
+    const t = e.target instanceof HTMLElement ? e.target : null;
+    if (t && (t.isContentEditable || t.closest('input, textarea, select, .modal-container, .menu'))) return;
+    if (e.key === ' ') {
+      e.preventDefault();
+      e.stopPropagation();
+      if (!e.repeat) this.setSpace(true);
+      return;
+    }
+    if (down && t !== this.stage && (!t || t === document.body || this.containerEl.contains(t))) this.key(e);
+  }
+
+  private setSpace(on: boolean) {
+    if (this.spaceDown === on) return;
+    this.spaceDown = on;
+    this.cursor();
+  }
+
+  /** The pointer over the paper: an open hand where a drag moves the page, a closed one while it does. */
+  private cursor() {
+    if (!this.live) return;
+    this.live.toggleClass('is-erasing', this.tool === 'eraser');
+    this.live.toggleClass('is-lasso', this.tool === 'lasso');
+    this.live.toggleClass('is-hand', this.tool === 'hand' || this.spaceDown);
+    this.live.toggleClass('is-grabbing', this.panning !== null);
   }
 
   /* ---------------------------------------------------------------- editing */
@@ -1015,8 +1124,7 @@ export class InkView extends FileView {
       ctx.lineWidth = 1 / this.cam.z;
       ctx.stroke();
     }
-    this.live.toggleClass('is-erasing', this.tool === 'eraser');
-    this.live.toggleClass('is-lasso', this.tool === 'lasso');
+    this.cursor();
   }
 }
 
