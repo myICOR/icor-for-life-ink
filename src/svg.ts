@@ -58,7 +58,7 @@ export function toSvg(doc: InkDoc): string {
     // a filled shape: a light tint of its colour inside (1.6.0)
     const fill = s.fill ? `fill="${hex(s.colour)}" fill-opacity="${SHAPE_FILL_ALPHA}"` : 'fill="none"';
     if (drawnAsLine(s)) return `  <path data-id="${escape(s.id)}" data-kind="${kind}"${s.shape ? ' data-shape="1"' : ''} ${fill} stroke="${hex(s.colour)}" stroke-width="${s.width}" stroke-linecap="round" stroke-linejoin="round"${look} d="${s.geom ? drawPath(s) : centerline(s)}"/>`;
-    return `  <path data-id="${escape(s.id)}" data-kind="${kind}" fill="${hex(s.colour)}"${look} d="${strokePath(s)}"/>`;
+    return `  <path data-id="${escape(s.id)}" data-kind="${kind}" fill="${hex(s.colour)}"${look} d="${strokePath(s, true, true)}"/>`;
   }).join('\n');
   const grain = doc.strokes.some((s) => s.kind === 'pencil') ? GRAIN : '';
   return [

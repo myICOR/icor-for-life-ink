@@ -27,13 +27,22 @@ export function altitudeOf(e: { altitudeAngle?: number; tiltX?: number; tiltY?: 
 /** The ink's weight at one point: the pen's pressure, and a broader line as the pen is laid flatter, the way a
  *  pencil shades. A pen that reports no pressure (0, which some report on the first point) counts as a light touch;
  *  a mouse or a finger has none and gets the middle. Kept in 0.05 to 1. */
-export function inkPressure(pressure: number, altitude: number, pen: boolean): number {
+export function inkPressure(pressure: number, altitude: number, pen: boolean, tilted = true): number {
   if (!pen) return 0.5;
   const p = pressure > 0 ? pressure : 0.2;
+  // the pencil keeps its tilt apart (tiltOf) and its pressure pure (1.14.0)
+  if (!tilted) return Math.round(Math.max(0.05, Math.min(1, p)) * 100) / 100;
   const flat = 1 - Math.max(0, Math.min(HALF_PI, altitude)) / HALF_PI;
   // upright to about 60 degrees changes nothing; flatter than that adds up to 0.4
   const shade = Math.max(0, flat - 0.33) * 0.6;
   return Math.round(Math.max(0.05, Math.min(1, p + shade)) * 100) / 100;
+}
+
+/** How flat the pen lies, for the pencil's shading (1.14.0, Tom: "pencil should get tilt recognition so shading works
+ *  too"): 0 held upright down to 55 degrees, rising to 1 laid flatter than 20 degrees, to two decimals. */
+export function tiltOf(altitude: number): number {
+  const deg = (Math.max(0, Math.min(HALF_PI, altitude)) * 180) / Math.PI;
+  return Math.round(Math.max(0, Math.min(1, (55 - deg) / 35)) * 100) / 100;
 }
 
 /** The tool a pen stroke uses: the eraser end (32) or the barrel button (2) erase while held, whatever is chosen. */

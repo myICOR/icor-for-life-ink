@@ -104,6 +104,9 @@ export interface Stroke {
   nib?: number;
   /** the note this ink links to, as a link text (1.9.0): a tap on it opens that note */
   link?: string;
+  /** a pencil's tilt at each point, 0 upright to 1 laid flat (1.14.0): the flatter, the broader and lighter, as
+   *  shading with the side of the lead */
+  tilt?: number[];
 }
 
 /** The notes a page's ink links to, each once. */
@@ -116,13 +119,16 @@ export interface PenStyle { ps: number; sm: number; nib: number }
 export const DEFAULT_PEN_STYLE: PenStyle = { ps: 0.5, sm: 0.5, nib: -45 };
 
 /** A pencil's opacity: darker the harder it was pressed (1.7.0), from its points' pressure. */
-export function pencilAlpha(s: Pick<Stroke, 'pts' | 'pen' | 'ps'>): number {
+export function pencilAlpha(s: Pick<Stroke, 'pts' | 'pen' | 'ps' | 'tilt'>): number {
   if (!s.pen) return 0.62;
   let sum = 0, n = 0;
   for (let i = 2; i < s.pts.length; i += 3) { sum += s.pts[i] ?? 0.5; n++; }
   const p = n ? sum / n : 0.5;
   const k = (s.ps ?? 0.5) * 2;
-  return Math.round(Math.max(0.3, Math.min(0.92, 0.62 + (p - 0.5) * 0.7 * k)) * 100) / 100;
+  const a = Math.max(0.3, Math.min(0.92, 0.62 + (p - 0.5) * 0.7 * k));
+  // shading with the side of the lead is lighter (1.14.0)
+  const t = s.tilt?.length ? s.tilt.reduce((x, y) => x + y, 0) / s.tilt.length : 0;
+  return Math.round(Math.max(0.22, a * (1 - 0.4 * t)) * 100) / 100;
 }
 
 export interface InkDoc {
@@ -236,6 +242,7 @@ export function normaliseStroke(raw: unknown): Stroke | null {
   if (sm !== undefined) out.sm = sm;
   if (typeof r.nib === 'number' && r.nib >= -90 && r.nib <= 90) out.nib = Math.round(r.nib);
   if (typeof r.link === 'string' && r.link.trim() && r.link.length < 300) out.link = r.link.trim();
+  if (Array.isArray(r.tilt) && r.tilt.length === pts.length / 3 && r.tilt.every((t) => typeof t === 'number' && t >= 0 && t <= 1)) out.tilt = r.tilt.map((t: number) => Math.round(t * 100) / 100);
   const geom = out.shape ? normaliseGeom(r.geom) : undefined;
   if (geom) out.geom = geom;
   if (geom && r.fill === true && geom.t !== 'line') out.fill = true;

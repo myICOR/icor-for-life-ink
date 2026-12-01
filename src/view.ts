@@ -15,7 +15,7 @@ import { History, apply as applyStep, removeStep } from './history';
 import type { Step } from './history';
 import { COLOURS, DEFAULT_PEN_STYLE, inkLinks, pdfTops, INK_HEX, INK_HEX_ON_DARK, PAGE_SIZES, PAPER_COLOURS, PAPER_HEX, UNITS_PER_MM, inMm, isColour, pageCount, pageHeight, HIGHLIGHT_COLOURS, HIGHLIGHT_WIDTHS, PAPERS, WIDTHS, drawnAsLine, emptyDoc, pencilAlpha, plainInk, isMode, isPaper, isPicked, newId, paperSize, picked, roundPts } from './model';
 import type { Colour, InkDoc, Mode, PageSize, Paper, PaperColour, PenKind, Stroke, StrokeColour } from './model';
-import { cutPieces, thinLine } from './erase';
+import { cutPieces, thinLine, tiltAlong } from './erase';
 import { PdfPicker } from './picker';
 import { guide } from './guides';
 import { adjustHeld, closed, geomPts, insideGeom, moveVertex, snapGeom, snapLine, snapPoint, vertexAt, vertices } from './geom';
@@ -24,7 +24,7 @@ import { copies, dragScale, handleAt, isLoop, loopOf, onStroke, oppositeCorner, 
 import { isScribble, scribbleTargets, straighten } from './scribble';
 import { mergeStrokes } from './merge';
 import { recognise } from './shapes';
-import { altitudeOf, fingerDraws, inkPressure, pans, tapAction, toolFor } from './input';
+import { altitudeOf, fingerDraws, inkPressure, pans, tapAction, tiltOf, toolFor } from './input';
 import type { Tool } from './input';
 import { isHandwritingNote, linkTarget } from './note';
 import { drawPath, strokePath } from './outline';
@@ -80,6 +80,8 @@ const PAD = 24;
 /** How far above the selection its rotate handle sits, and how far a handle reaches, on screen. */
 const ROTATE_LIFT = 26;
 const HANDLE_REACH = 14;
+/** Where the bar was put on this device (1.14.0). */
+const BAR_AT = 'icor-ink-bar-at';
 /** What ⌘C or Copy took, for ⌘V or a paste in any Ink note. */
 let clipboard: Stroke[] = [];
 
@@ -166,6 +168,10 @@ export class InkView extends FileView {
   private pageEl!: HTMLElement;
   /** the pen card, open under the pen button (1.7.0) */
   private card: HTMLElement | null = null;
+  /** focus: Obsidian's own interface hidden around the page (1.14.0) */
+  private focused = false;
+  /** the colour card, open under the More colours button (1.14.0) */
+  private colourPop: HTMLElement | null = null;
   /** the eyedropper: the next tap on the page picks a colour from the ink there */
   private picking = false;
   /** the lasso draws freely or as a rectangle */
@@ -245,9 +251,15 @@ export class InkView extends FileView {
     this.registerEvent(this.app.metadataCache.on('resolved', () => { if (this.waiting && this.file) this.onFileArrived(this.resolveInkOf(this.file)); }));
     this.registerEvent(this.app.metadataCache.on('changed', (f) => { if (f === this.file) this.onPropsChanged(); }));
     this.drawBar();
+    this.applyBarPlace();
+    // focus never outlives the view; leaving the desktop's full screen (its own Escape) leaves focus too
+    this.register(() => this.toggleFocus(false));
+    this.registerDomEvent(document, 'fullscreenchange', () => { if (this.focused && Platform.isDesktopApp && !document.fullscreenElement) this.toggleFocus(false); });
   }
 
   override async onClose(): Promise<void> {
+    this.toggleFocus(false);
+    this.closeColourCard();
     this.closeCard();
     await this.flush();
   }
@@ -461,6 +473,12 @@ export class InkView extends FileView {
       return b;
     };
 
+    // the grip: drag the bar anywhere on the page; a double-tap puts it back on top (1.14.0)
+    const grip = bar.createEl('button', { cls: 'icor-ink__grip', attr: { type: 'button', 'aria-label': 'Move the toolbar' } });
+    setIcon(grip, 'grip-vertical');
+    grip.addEventListener('pointerdown', (e) => this.dragBar(e, grip));
+    grip.addEventListener('dblclick', () => this.placeBar(null));
+
     // one pen button with a dropdown for pen, pencil and ink (1.2.0, Tom); the eraser and the lasso edit; the hand moves
     const tools = bar.createDiv({ cls: 'ik-seg icor-ink__tools', attr: { role: 'group', 'aria-label': 'Tool' } });
     const kw = KIND_WORDS[this.kind];
@@ -520,29 +538,15 @@ export class InkView extends FileView {
       b.createSpan({ cls: `icor-ink__swatch is-${c}` });
       b.addEventListener('click', () => { this.colour = c; if (this.tool !== 'pen') this.tool = 'pen'; this.drawBar(); });
     }
-    // the colours picked last, newest first, as quick swatches (1.7.0: four of them)
+    // one more button holds the rest (1.14.0, Tom: the bar "looks bad this way with the huge process button and two
+    // rows"): the colours picked last, the system's picker and the eyedropper
     const custom = this.plugin.settings.picked;
-    const recent = this.plugin.settings.recentColours.length ? this.plugin.settings.recentColours : custom ? [custom] : [];
-    if (this.tool !== 'highlighter') for (const rc of recent) {
-      const b = colours.createEl('button', { attr: { type: 'button', 'aria-label': `Colour ${rc}`, 'aria-pressed': String(this.colour === rc) } });
-      b.createSpan({ cls: 'icor-ink__swatch is-picked' }).setCssProps({ '--icor-ink-picked': rc });
-      b.addEventListener('click', () => { this.colour = rc; if (this.tool !== 'pen') this.tool = 'pen'; this.drawBar(); });
-    }
     if (this.tool !== 'highlighter') {
-      // the eyedropper: tap any ink on the page to write in its colour
-      const drop = colours.createEl('button', { cls: 'icor-ink__drop', attr: { type: 'button', 'aria-label': 'Pick a colour from the page', 'aria-pressed': String(this.picking) } });
-      setIcon(drop, 'pipette');
-      drop.addEventListener('click', () => { this.picking = !this.picking; this.drawBar(); this.cursor(); });
-    }
-    // any other colour: the system's own colour picker. The colour field itself is what the finger or the Pencil
-    // taps (iPadOS opens a picker only for a real tap on it, never for a click made in code)
-    if (this.tool !== 'highlighter') {
-      const picker = colours.createEl('label', { cls: 'icor-ink__more', attr: { 'aria-label': 'More colours' } });
-      picker.createSpan({ cls: 'icor-ink__swatch is-rainbow' });
-      const input = picker.createEl('input', { cls: 'icor-ink__picker', attr: { type: 'color', 'aria-label': 'More colours' } });
-      input.value = custom ?? '#7a5cff';
-      input.addEventListener('input', () => this.pickColour(input.value));
-      input.addEventListener('change', () => this.pickColour(input.value));
+      const isOther = !isColour(this.colour);
+      const more = colours.createEl('button', { cls: 'icor-ink__morecolours', attr: { type: 'button', 'aria-label': 'More colours', 'aria-haspopup': 'dialog', 'aria-pressed': String(isOther || this.picking) } });
+      const sw = more.createSpan({ cls: `icor-ink__swatch ${isOther ? 'is-picked' : 'is-rainbow'}` });
+      if (isOther) sw.setCssProps({ '--icor-ink-picked': this.colour });
+      more.addEventListener('click', () => this.colourCard(more, custom));
     }
 
     const edits = bar.createDiv({ cls: 'icor-ink__group' });
@@ -550,9 +554,12 @@ export class InkView extends FileView {
     iconBtn(edits, 'redo-2', 'Redo', () => this.redo(), { disabled: !this.history.canRedo });
     iconBtn(edits, 'notebook-tabs', 'Paper', (ev) => this.paperMenu(ev));
     iconBtn(edits, 'zoom-in', 'Writing magnifier (M)', () => this.toggleMag(!this.mag), { pressed: !!this.mag });
+    iconBtn(edits, this.focused ? 'minimize' : 'maximize', this.focused ? 'Leave focus (F)' : 'Focus on the page (F)', () => this.toggleFocus(), { pressed: this.focused });
 
+    // Process, the view's one marker: small, an icon (1.14.0)
     const end = bar.createDiv({ cls: 'icor-ink__end' });
-    const process = end.createEl('button', { cls: 'ik-btn ik-btn--sm ik-btn--marker', text: 'Process', attr: { type: 'button' } });
+    const process = end.createEl('button', { cls: 'ik-btn ik-btn--sm ik-btn--marker icor-ink__process', attr: { type: 'button', 'aria-label': 'Process' } });
+    setIcon(process, 'check-check');
     process.addEventListener('click', (ev) => this.plugin.processMenu(this, ev));
   }
 
@@ -789,6 +796,113 @@ export class InkView extends FileView {
     this.rememberColour(c);
     void this.plugin.saveSettings();
     this.drawBar();
+  }
+
+  /* ---------------------------------------------------------------- the bar (1.14.0) */
+
+  /** The colours beyond the four: the ones picked last, the system's picker and the eyedropper, in a small card. The
+   *  picker's colour field is what the finger or the Pencil taps (iPadOS opens it only for a real tap on it). */
+  private colourCard(anchor: HTMLElement, custom: StrokeColour | null) {
+    if (this.colourPop) { this.closeColourCard(); return; }
+    const pop = this.contentEl.createDiv({ cls: 'icor-ink__colourcard ik-panel ik-float', attr: { role: 'dialog', 'aria-label': 'More colours' } });
+    this.colourPop = pop;
+    const r = anchor.getBoundingClientRect(), host = this.contentEl.getBoundingClientRect();
+    pop.setCssProps({ '--x': `${Math.round(Math.max(8, r.left - host.left - 8))}px`, '--y': `${Math.round(r.bottom - host.top + 8)}px` });
+    const row = pop.createDiv({ cls: 'ik-seg icor-ink__colourrow' });
+    const recent = this.plugin.settings.recentColours.length ? this.plugin.settings.recentColours : custom && isPicked(custom) ? [custom] : [];
+    for (const rc of recent) {
+      const b = row.createEl('button', { attr: { type: 'button', 'aria-label': `Colour ${rc}`, 'aria-pressed': String(this.colour === rc) } });
+      b.createSpan({ cls: 'icor-ink__swatch is-picked' }).setCssProps({ '--icor-ink-picked': rc });
+      b.addEventListener('click', () => { this.colour = rc; this.tool = 'pen'; this.closeColourCard(); this.drawBar(); });
+    }
+    const picker = row.createEl('label', { cls: 'icor-ink__more', attr: { 'aria-label': 'Any colour' } });
+    picker.createSpan({ cls: 'icor-ink__swatch is-rainbow' });
+    const input = picker.createEl('input', { cls: 'icor-ink__picker', attr: { type: 'color', 'aria-label': 'Any colour' } });
+    input.value = custom && isPicked(custom) ? custom : '#7a5cff';
+    input.addEventListener('input', () => this.pickColour(input.value));
+    input.addEventListener('change', () => { this.pickColour(input.value); this.closeColourCard(); });
+    const drop = row.createEl('button', { cls: 'icor-ink__drop', attr: { type: 'button', 'aria-label': 'Pick a colour from the page', 'aria-pressed': String(this.picking) } });
+    setIcon(drop, 'pipette');
+    drop.addEventListener('click', () => { this.picking = true; this.closeColourCard(); this.drawBar(); this.cursor(); });
+    const away = (ev: PointerEvent) => { if (!pop.contains(ev.target as Node) && !anchor.contains(ev.target as Node)) this.closeColourCard(); };
+    window.setTimeout(() => document.addEventListener('pointerdown', away, true), 0);
+    this.colourOff = () => document.removeEventListener('pointerdown', away, true);
+  }
+
+  private colourOff: (() => void) | null = null;
+
+  private closeColourCard() {
+    this.colourOff?.();
+    this.colourOff = null;
+    this.colourPop?.remove();
+    this.colourPop = null;
+  }
+
+  /** Where the bar sits on the page, kept per device: its middle as a share of the width, its top as a share of the
+   *  height; null puts it back on top in the middle. */
+  private placeBar(at: { fx: number; fy: number; side?: 'left' | 'right' } | null) {
+    if (at) this.app.saveLocalStorage(BAR_AT, at); else this.app.saveLocalStorage(BAR_AT, null);
+    this.applyBarPlace();
+  }
+
+  private applyBarPlace() {
+    const raw: unknown = this.app.loadLocalStorage(BAR_AT);
+    const at = raw && typeof raw === 'object' ? (raw as { fx?: unknown; fy?: unknown; side?: unknown }) : null;
+    const ok = at && typeof at.fx === 'number' && typeof at.fy === 'number';
+    const side = ok && (at.side === 'left' || at.side === 'right') ? at.side : null;
+    this.bar.toggleClass('is-placed', !!ok);
+    // docked on a side, the bar stands upright, where it fits a tablet held upright (1.14.0)
+    this.bar.toggleClass('is-vertical', !!side);
+    this.bar.toggleClass('is-left', side === 'left');
+    this.bar.toggleClass('is-right', side === 'right');
+    if (ok) this.bar.setCssProps({ '--bar-x': `${(at.fx as number) * 100}%`, '--bar-y': `${(at.fy as number) * 100}%` });
+  }
+
+  /** Drags the bar by its grip, kept inside the view. */
+  private dragBar(e: PointerEvent, grip: HTMLElement) {
+    e.preventDefault();
+    const host = this.contentEl.getBoundingClientRect(), b = this.bar.getBoundingClientRect();
+    const dx = e.clientX - (b.left + b.width / 2), dy = e.clientY - b.top;
+    try { grip.setPointerCapture(e.pointerId); } catch { /* not an active pointer */ }
+    let at: { fx: number; fy: number; side?: 'left' | 'right' } | null = null;
+    const move = (ev: PointerEvent) => {
+      // the pointer near the left or right edge docks the bar there, upright; anywhere else it lies flat
+      const px = ev.clientX - host.left;
+      const side = px < 56 ? 'left' : px > host.width - 56 ? 'right' : undefined;
+      const nb = this.bar.getBoundingClientRect();
+      const cx = Math.max(nb.width / 2 + 4, Math.min(host.width - nb.width / 2 - 4, ev.clientX - dx - host.left));
+      const top = Math.max(4, Math.min(host.height - nb.height - 4, ev.clientY - (side ? 16 : dy) - host.top));
+      at = side ? { fx: cx / host.width, fy: top / host.height, side } : { fx: cx / host.width, fy: top / host.height };
+      this.app.saveLocalStorage(BAR_AT, at);
+      this.applyBarPlace();
+    };
+    const up = () => {
+      grip.removeEventListener('pointermove', move);
+      grip.removeEventListener('pointerup', up);
+      grip.removeEventListener('pointercancel', up);
+      if (at) this.placeBar(at);
+    };
+    grip.addEventListener('pointermove', move);
+    grip.addEventListener('pointerup', up);
+    grip.addEventListener('pointercancel', up);
+  }
+
+  /** Focus on the page: Obsidian's own interface (sidebars, ribbon, tabs, header, status bar) hidden around Ink, and
+   *  on the desktop the window full screen. Escape, F or the button again bring it all back. */
+  toggleFocus(on = !this.focused) {
+    if (on === this.focused) return;
+    this.focused = on;
+    const leaf = this.containerEl.closest('.workspace-leaf');
+    document.body.toggleClass('icor-ink-focus', on);
+    leaf?.toggleClass('is-ink-focus', on);
+    if (Platform.isDesktopApp) {
+      try {
+        if (on && !document.fullscreenElement) void document.documentElement.requestFullscreen();
+        if (!on && document.fullscreenElement) void document.exitFullscreen();
+      } catch { /* full screen refused: the interface stays hidden all the same */ }
+    }
+    this.drawBar();
+    window.requestAnimationFrame(() => this.resize());
   }
 
   /** A colour at the front of the recent swatches, four at most. */
@@ -1124,9 +1238,11 @@ export class InkView extends FileView {
       this.paint();
       return;
     }
-    const pressure = inkPressure(e.pressure, altitudeOf(e), e.pointerType === 'pen');
-    this.predicted = [];
     const hl = tool === 'highlighter';
+    // the pencil keeps the pen's tilt per point, to shade with the side of the lead (1.14.0)
+    const shades = !hl && this.kind === 'pencil' && e.pointerType === 'pen';
+    const pressure = inkPressure(e.pressure, altitudeOf(e), e.pointerType === 'pen', !shades);
+    this.predicted = [];
     const st = this.plugin.settings;
     const stroke: Stroke = { id: newId(), colour: hl ? st.highlightColour : this.colour, width: hl ? st.highlightWidth : this.width, pen: e.pointerType === 'pen', pts: [p.x, p.y, pressure] };
     if (hl) stroke.kind = 'highlighter';
@@ -1137,6 +1253,7 @@ export class InkView extends FileView {
       if (style.ps !== DEFAULT_PEN_STYLE.ps) stroke.ps = style.ps;
       if (style.sm !== DEFAULT_PEN_STYLE.sm) stroke.sm = style.sm;
       if (this.kind === 'ink' && style.nib !== DEFAULT_PEN_STYLE.nib) stroke.nib = style.nib;
+      if (shades) stroke.tilt = [tiltOf(altitudeOf(e))];
     }
     this.drawing = { id: e.pointerId, stroke };
     this.armHold(e.clientX, e.clientY);
@@ -1205,16 +1322,19 @@ export class InkView extends FileView {
         return;
       }
       if (!this.holdAt || Math.hypot(e.clientX - this.holdAt.x, e.clientY - this.holdAt.y) > HOLD_SLACK) this.armHold(e.clientX, e.clientY);
+      const tilt = this.drawing.stroke.tilt;
       for (const ev of all) {
         const p = this.toPage(ev.clientX, ev.clientY);
-        this.drawing.stroke.pts.push(p.x, p.y, inkPressure(ev.pressure, altitudeOf(ev), ev.pointerType === 'pen'));
+        const alt = altitudeOf(ev);
+        this.drawing.stroke.pts.push(p.x, p.y, inkPressure(ev.pressure, alt, ev.pointerType === 'pen', !tilt));
+        if (tilt) tilt.push(tiltOf(alt));
       }
       // where the pen is about to be, drawn ahead so the ink keeps up with the tip
       this.predicted = [];
       const ahead = typeof e.getPredictedEvents === 'function' ? e.getPredictedEvents() : [];
       for (const ev of ahead) {
         const p = this.toPage(ev.clientX, ev.clientY);
-        this.predicted.push(p.x, p.y, inkPressure(ev.pressure, altitudeOf(ev), ev.pointerType === 'pen'));
+        this.predicted.push(p.x, p.y, inkPressure(ev.pressure, altitudeOf(ev), ev.pointerType === 'pen', !tilt));
       }
       this.paintLive();
       return;
@@ -1457,6 +1577,8 @@ export class InkView extends FileView {
     if ((e.key === 'Delete' || e.key === 'Backspace') && this.selection.size) { e.preventDefault(); this.deleteSelection(); return; }
     if (e.key === 'Escape' && this.selection.size) { this.selection.clear(); this.paint(); return; }
     if (k === 'm') { this.toggleMag(!this.mag); return; }
+    if (k === 'f') { this.toggleFocus(); return; }
+    if (e.key === 'Escape' && this.focused && !this.selection.size) { this.toggleFocus(false); return; }
     if (k === 'p') { this.kind = 'pen'; this.setTool('pen'); }
     else if (k === 'n') { this.kind = 'pencil'; this.setTool('pen'); }
     else if (k === 'i') { this.kind = 'ink'; this.setTool('pen'); }
@@ -1541,6 +1663,8 @@ export class InkView extends FileView {
     // corners snap to other shapes and, on grid or dot paper, to the paper; a closed shape gets its fill (1.6.0)
     const geom = this.snapShape(shape.geom, null);
     d.stroke = { ...d.stroke, id: newId(), pts: geomPts(geom), pen: true, shape: true, geom };
+    // a shape is an even line: the pencil's tilt belonged to the rough stroke
+    delete d.stroke.tilt;
     const end = d.rough.pts;
     d.held = { geom, at: [end[end.length - 3] ?? 0, end[end.length - 2] ?? 0] };
     if (closed(geom) && this.plugin.settings.fillShapes) d.stroke.fill = true;
@@ -1813,7 +1937,7 @@ export class InkView extends FileView {
         const pieces = cutPieces(s, er.path, r);
         if (!pieces) return;
         if (!er.hit.has(s.id)) er.hit.set(s.id, { stroke: s, at });
-        er.pieces.set(s.id, pieces.map((pts) => { const piece = { ...plainInk(s), id: newId(), pts }; return { stroke: piece, path: new Path2D(drawPath(piece)) }; }));
+        er.pieces.set(s.id, pieces.map((pts) => { const piece: Stroke = { ...plainInk(s), id: newId(), pts }; const tilt = tiltAlong(s, pts); if (tilt) piece.tilt = tilt; return { stroke: piece, path: new Path2D(drawPath(piece)) }; }));
         changed = true;
       });
     }

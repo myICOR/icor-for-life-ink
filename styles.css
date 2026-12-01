@@ -403,15 +403,62 @@
   top: 12px;
   left: 50%;
   transform: translateX(-50%);
+  z-index: 4;
   display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
+  /* one row, always (1.14.0): on a narrow screen it scrolls sideways rather than wrapping */
+  flex-wrap: nowrap;
+  overflow-x: auto;
   align-items: center;
-  gap: 8px;
-  padding: 6px;
+  gap: 6px;
+  padding: 4px 6px 4px 2px;
   width: max-content;
   max-width: calc(100% - 24px);
   border-radius: var(--ik-r-panel, var(--radius-l));
+}
+
+.icor-ink__bar::-webkit-scrollbar {
+  display: none;
+}
+
+/* moved by its grip, kept per device */
+.icor-ink__bar.is-placed {
+  left: var(--bar-x, 50%);
+  top: var(--bar-y, 12px);
+}
+
+.icor-ink__grip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  min-width: 18px;
+  height: 32px;
+  padding: 0;
+  border: none;
+  background: transparent;
+  box-shadow: none;
+  color: var(--ik-text-faint, var(--text-faint));
+  cursor: grab;
+  touch-action: none;
+}
+
+.icor-ink__grip:active {
+  cursor: grabbing;
+}
+
+.icor-ink__grip svg {
+  width: 14px;
+  height: 14px;
+}
+
+.icor-ink__bar .icor-ink__process {
+  min-width: 32px;
+  padding: 0 8px;
+}
+
+.icor-ink__bar .icor-ink__process svg {
+  width: 16px;
+  height: 16px;
 }
 
 .icor-ink__bar > * {
@@ -826,4 +873,67 @@
 .icor-ink.has-mag .icor-ink__totext,
 .icor-ink.has-mag .icor-ink__pages {
   bottom: calc(var(--icor-ink-mag-h, 220px) + 12px);
+}
+
+/* the colour card (1.14.0): the colours picked last, any colour, the eyedropper */
+.icor-ink__colourcard {
+  position: absolute;
+  left: var(--x, 8px);
+  top: var(--y, 56px);
+  z-index: 5;
+  padding: 6px;
+}
+
+.icor-ink__colourrow {
+  display: flex;
+}
+
+/* Focus on the page (1.14.0): Obsidian's own interface hidden around Ink; the class twice outweighs Obsidian's own
+   rules without !important, and the one pane left fills the window */
+body.icor-ink-focus.icor-ink-focus .workspace-ribbon,
+body.icor-ink-focus.icor-ink-focus .status-bar,
+body.icor-ink-focus.icor-ink-focus .titlebar,
+body.icor-ink-focus.icor-ink-focus .workspace-split.mod-left-split,
+body.icor-ink-focus.icor-ink-focus .workspace-split.mod-right-split,
+body.icor-ink-focus.icor-ink-focus .workspace-leaf-resize-handle,
+body.icor-ink-focus.icor-ink-focus .workspace-tab-header-container,
+body.icor-ink-focus.icor-ink-focus .workspace-leaf.is-ink-focus .view-header,
+body.icor-ink-focus.icor-ink-focus .mobile-navbar,
+body.icor-ink-focus.icor-ink-focus .mobile-toolbar,
+body.icor-ink-focus.icor-ink-focus .workspace-drawer-ribbon,
+body.icor-ink-focus.icor-ink-focus .workspace-tabs:not(:has(.is-ink-focus)) {
+  display: none;
+}
+
+/* the bar docked on a side stands upright (1.14.0) */
+.icor-ink__bar.is-vertical {
+  flex-direction: column;
+  overflow-x: hidden;
+  overflow-y: auto;
+  max-width: none;
+  max-height: calc(100% - 24px);
+  padding: 2px 4px 6px;
+  transform: none;
+}
+
+.icor-ink__bar.is-vertical.is-left {
+  left: 8px;
+  right: auto;
+}
+
+.icor-ink__bar.is-vertical.is-right {
+  left: auto;
+  right: 8px;
+}
+
+.icor-ink__bar.is-vertical > .ik-seg,
+.icor-ink__bar.is-vertical > .icor-ink__group,
+.icor-ink__bar.is-vertical > .icor-ink__end {
+  flex-direction: column;
+}
+
+.icor-ink__bar.is-vertical .icor-ink__grip {
+  width: 32px;
+  height: 18px;
+  transform: rotate(90deg);
 }

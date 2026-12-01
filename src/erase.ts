@@ -1,6 +1,6 @@
 /* The eraser that cuts (1.4.0): it takes away only what it touches and leaves the rest of each stroke as pieces, each
  * a stroke of its own with clean round ends, the way the best handwriting apps erase by default. Pure. */
-import { segDist } from './geometry';
+import { halfWidth, segDist } from './geometry';
 import type { Stroke } from './model';
 import { drawnAsLine } from './model';
 
@@ -29,7 +29,7 @@ function nearest(path: number[], x: number, y: number): number {
 /** What is left of a stroke once an eraser of radius r has passed along `path`: the pieces' points, or null when the
  *  eraser never touched it. A piece shorter than the stroke is wide is a crumb, and goes too. */
 export function cutPieces(s: Stroke, path: number[], r: number): number[][] | null {
-  const reach = r + s.width / 2;
+  const reach = r + halfWidth(s);
   const pts = densify(s.pts, Math.max(0.5, Math.min(2, r / 3)));
   const keep: boolean[] = [];
   let touched = false;
@@ -64,5 +64,23 @@ export function thinLine(run: number[]): number[] {
     if (segDist(run[i] ?? 0, run[i + 1] ?? 0, px, py, nx, ny) > 0.15) out.push(run[i] ?? 0, run[i + 1] ?? 0, run[i + 2] ?? 0.5);
   }
   out.push(run[run.length - 3] ?? 0, run[run.length - 2] ?? 0, run[run.length - 1] ?? 0.5);
+  return out;
+}
+
+/** A pencil piece's tilt (1.14.0): at each of its points, the tilt of the nearest point of the stroke it was cut from,
+ *  so the shading stays where it was. Undefined for a stroke without tilt. */
+export function tiltAlong(s: Pick<Stroke, 'pts' | 'tilt'>, piece: number[]): number[] | undefined {
+  const tilt = s.tilt;
+  if (!tilt?.length) return undefined;
+  const out: number[] = [];
+  for (let i = 0; i < piece.length; i += 3) {
+    const x = piece[i] ?? 0, y = piece[i + 1] ?? 0;
+    let best = 0, d = Infinity;
+    for (let j = 0; j < s.pts.length; j += 3) {
+      const e = Math.hypot((s.pts[j] ?? 0) - x, (s.pts[j + 1] ?? 0) - y);
+      if (e < d) { d = e; best = j / 3; }
+    }
+    out.push(tilt[best] ?? tilt[tilt.length - 1] ?? 0);
+  }
   return out;
 }

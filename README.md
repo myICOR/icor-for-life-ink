@@ -17,7 +17,8 @@ Part of the [ICOR for Life](https://myicor.com) suite.
   size or dot spacing. A default for new notes in the settings.
 - **Pen, pencil and ink.** A pen that feels pressure (the Apple Pencil on
   Obsidian for iPad; a mouse or trackpad on the desktop), a pencil with grain
-  that darkens as you press, and ink like a fountain pen; three widths, four
+  that darkens as you press and shades broad and light when you lay it flat,
+  and ink like a fountain pen; three widths, four
   colours that follow the theme, your four latest picked colours, a picker for
   any other and an eyedropper, undo and redo. Tap the pen again for its card: a
   sample stroke, pressure and smoothing for each pen, and the fountain pen's
@@ -65,8 +66,8 @@ Part of the [ICOR for Life](https://myicor.com) suite.
 - **To text.** The page, or what the lasso holds, read by the AI you choose
   (Claude, Gemini or GPT, with your own key) and shown right there as typed
   text. On its own, on the iPad as on the computer.
-- **iPad first, with the Apple Pencil.** Pressure, tilt (laid flat it shades
-  broader), every point it reports and the ones it predicts, so the ink keeps
+- **iPad first, with the Apple Pencil.** Pressure, tilt (laid flat the pencil
+  shades with the side of its lead), every point it reports and the ones it predicts, so the ink keeps
   up with the tip, and hover on the iPads that have it.
 - **Palm rejection.** Once a pen has written on a device, a palm or a finger
   never draws there again: one finger scrolls, two pinch. Two fingers tapped
@@ -76,7 +77,11 @@ Part of the [ICOR for Life](https://myicor.com) suite.
   pen and the tool before it.
 - **Any pen.** Android tablets with a stylus and Windows pens work the same
   way; a pen's eraser end and barrel button erase while held.
-- **Process.** The one button that matters: open a note beside the ink and
+- **Focus and a bar you can move.** One row of tools; drag it by its grip
+  anywhere on the page, or to the left or right edge to stand it upright
+  (double-click the grip to put it back). Focus (F) hides the rest of Obsidian,
+  and on a computer goes full screen, so only the page is left.
+- **Process.** The one button that matters (the marked check at the end of the bar): open a note beside the ink and
   type it up, hand it to your AI (with ICOR AI Chat) to read the handwriting
   and describe the sketches, link it as context into a note or a running
   Workbench project, or archive it.
@@ -88,7 +93,7 @@ lands in `01 Inbox/` and opens in Ink. Open it again from anywhere and it
 opens in Ink; the note icon in its header shows it as a note (its properties
 and `## AI Expansion`), the pen icon brings it back.
 
-Keys in Ink: P pen, N pencil, I ink, K highlighter, E eraser, L lasso, M magnifier, ⌘Z undo, ⇧⌘Z redo, Delete removes what
+Keys in Ink: P pen, N pencil, I ink, K highlighter, E eraser, L lasso, M magnifier, F focus (Escape leaves it), ⌘Z undo, ⇧⌘Z redo, Delete removes what
 the lasso holds, Space and drag pans, ⌘ and scroll (or a pinch) zooms.
 
 ## The files
