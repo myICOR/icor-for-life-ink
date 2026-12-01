@@ -2,7 +2,8 @@
  * paper in its properties; these are only the defaults for the next one. */
 import { App, Platform, PluginSettingTab, SecretComponent, Setting, normalizePath } from 'obsidian';
 import type InkPlugin from './main';
-import { MODES, PAPERS, PAPER_SIZE, isMode, isPaper, paperSize, picked } from './model';
+import { DEFAULT_PEN_STYLE, HIGHLIGHT_COLOURS, inMm, HIGHLIGHT_WIDTHS, MODES, PAPERS, PAPER_SIZE, isMode, isPaper, paperSize, picked } from './model';
+import type { PenKind, PenStyle } from './model';
 import type { Mode, Paper, Picked } from './model';
 import { PROVIDER, PROVIDERS, isProvider } from './reader';
 import type { Provider } from './reader';
@@ -22,6 +23,28 @@ export interface InkSettings {
   openInInk: boolean;
   /** the colour last picked with the colour picker, kept on its swatch */
   picked: Picked | null;
+  /** the eraser (1.4.0): cut away only what it touches, or take whole strokes */
+  eraserMode: 'cut' | 'stroke';
+  /** its size: 0 small, 1 medium, 2 large */
+  eraserSize: number;
+  /** what it erases: the pens' ink, the highlighter, or both */
+  eraseInk: boolean;
+  eraseHighlight: boolean;
+  /** scribble over ink with the pen to erase it */
+  scribbleErase: boolean;
+  /** a loop drawn around ink with the pen offers to select it (1.5.0) */
+  circleSelect: boolean;
+  /** each pen's style from the pen card: pressure, smoothing and, for ink, the nib angle (1.7.0) */
+  penStyles: Record<PenKind, PenStyle>;
+  /** the colours picked last, newest first, as quick swatches beside the theme's four (1.7.0) */
+  recentColours: Picked[];
+  /** a closed shape is filled with a light tint of its colour (1.6.0) */
+  fillShapes: boolean;
+  /** shapes snap to other shapes' corners and, on grid or dot paper, to the paper (1.6.0) */
+  snapShapes: boolean;
+  /** the highlighter's colour and width, kept for next time */
+  highlightColour: Picked;
+  highlightWidth: number;
   /** To text: which AI reads the handwriting (1.3.0) */
   readWith: Provider;
   /** per provider, the name of its key in Obsidian's keychain (the key itself never leaves the keychain) */
@@ -40,9 +63,31 @@ export const DEFAULT_SETTINGS: InkSettings = {
   fingerDraws: true,
   openInInk: true,
   picked: null,
+  eraserMode: 'cut',
+  eraserSize: 1,
+  eraseInk: true,
+  eraseHighlight: true,
+  scribbleErase: true,
+  circleSelect: true,
+  fillShapes: true,
+  penStyles: { pen: { ...DEFAULT_PEN_STYLE }, pencil: { ...DEFAULT_PEN_STYLE }, ink: { ...DEFAULT_PEN_STYLE } },
+  recentColours: [],
+  snapShapes: true,
+  highlightColour: HIGHLIGHT_COLOURS[0],
+  highlightWidth: HIGHLIGHT_WIDTHS[1],
   readWith: 'claude',
   readKeys: { claude: '', gemini: '', openai: '' },
   readModels: { claude: '', gemini: '', openai: '' },
+};
+
+const penStylesFrom = (v: unknown): Record<PenKind, PenStyle> => {
+  const r = v && typeof v === 'object' ? (v as Record<string, unknown>) : {};
+  const one = (x: unknown): PenStyle => {
+    const o = x && typeof x === 'object' ? (x as Record<string, unknown>) : {};
+    const unit = (n: unknown, d: number) => (typeof n === 'number' && n >= 0 && n <= 1 ? n : d);
+    return { ps: unit(o.ps, DEFAULT_PEN_STYLE.ps), sm: unit(o.sm, DEFAULT_PEN_STYLE.sm), nib: typeof o.nib === 'number' && o.nib >= -90 && o.nib <= 90 ? Math.round(o.nib) : DEFAULT_PEN_STYLE.nib };
+  };
+  return { pen: one(r.pen), pencil: one(r.pencil), ink: one(r.ink) };
 };
 
 const perProvider = (v: unknown): Record<Provider, string> => {
@@ -69,6 +114,18 @@ export function normaliseSettings(raw: unknown): InkSettings {
     fingerDraws: typeof r.fingerDraws === 'boolean' ? r.fingerDraws : DEFAULT_SETTINGS.fingerDraws,
     openInInk: typeof r.openInInk === 'boolean' ? r.openInInk : DEFAULT_SETTINGS.openInInk,
     picked: picked(r.picked),
+    eraserMode: r.eraserMode === 'stroke' ? 'stroke' : 'cut',
+    eraserSize: r.eraserSize === 0 || r.eraserSize === 2 ? r.eraserSize : 1,
+    eraseInk: r.eraseInk !== false,
+    eraseHighlight: r.eraseHighlight !== false,
+    scribbleErase: r.scribbleErase !== false,
+    circleSelect: r.circleSelect !== false,
+    fillShapes: r.fillShapes !== false,
+    penStyles: penStylesFrom(r.penStyles),
+    recentColours: Array.isArray(r.recentColours) ? r.recentColours.map(picked).filter((c): c is Picked => c !== null).slice(0, 4) : [],
+    snapShapes: r.snapShapes !== false,
+    highlightColour: picked(r.highlightColour) ?? DEFAULT_SETTINGS.highlightColour,
+    highlightWidth: typeof r.highlightWidth === 'number' && (HIGHLIGHT_WIDTHS as readonly number[]).includes(r.highlightWidth) ? r.highlightWidth : DEFAULT_SETTINGS.highlightWidth,
     readWith: isProvider(r.readWith) ? r.readWith : DEFAULT_SETTINGS.readWith,
     readKeys: perProvider(r.readKeys),
     readModels: perProvider(r.readModels),
@@ -104,8 +161,8 @@ export class InkSettingTab extends PluginSettingTab {
       });
     new Setting(containerEl)
       .setName('Line height, grid size and dot spacing')
-      .setDesc(`In points, ${PAPER_SIZE.min} to ${PAPER_SIZE.max}. Each note can set its own.`)
-      .addSlider((sl) => sl.setLimits(PAPER_SIZE.min, PAPER_SIZE.max, 2).setValue(s.size)
+      .setDesc(`In millimetres, ${inMm(PAPER_SIZE.min)} to ${inMm(PAPER_SIZE.max)}. Each note can set its own.`)
+      .addSlider((sl) => sl.setLimits(PAPER_SIZE.min, PAPER_SIZE.max, 1).setValue(s.size)
         .onChange(async (v) => { s.size = paperSize(v); await save(); }));
 
     new Setting(containerEl).setName('Writing').setHeading();
@@ -113,6 +170,22 @@ export class InkSettingTab extends PluginSettingTab {
       .setName('Draw with a finger')
       .setDesc('Until a pen like the Apple Pencil is used. Once it is, a finger or a palm only scrolls.')
       .addToggle((t) => t.setValue(s.fingerDraws).onChange(async (v) => { s.fingerDraws = v; await save(); }));
+    new Setting(containerEl)
+      .setName('Scribble to erase')
+      .setDesc('Scribble back and forth over your writing with the pen and it is erased, no eraser needed. Never with the pencil, so shading stays.')
+      .addToggle((t) => t.setValue(s.scribbleErase).onChange(async (v) => { s.scribbleErase = v; await save(); }));
+    new Setting(containerEl)
+      .setName('Circle to select')
+      .setDesc('Draw a loop around your writing with the pen, and a button appears that selects what it holds.')
+      .addToggle((tg) => tg.setValue(s.circleSelect).onChange(async (v) => { s.circleSelect = v; await save(); }));
+    new Setting(containerEl)
+      .setName('Fill shapes')
+      .setDesc('A circle, triangle or rectangle you draw and hold gets a light tint of its colour inside.')
+      .addToggle((tg) => tg.setValue(s.fillShapes).onChange(async (v) => { s.fillShapes = v; await save(); }));
+    new Setting(containerEl)
+      .setName('Snap shapes')
+      .setDesc('Corners and ends snap to other shapes, and on grid or dot paper to the paper, when they come close.')
+      .addToggle((tg) => tg.setValue(s.snapShapes).onChange(async (v) => { s.snapShapes = v; await save(); }));
     new Setting(containerEl)
       .setName('Open handwritten notes in Ink')
       .setDesc('Off, a handwritten note opens as a note, and the pen icon opens it in Ink.')

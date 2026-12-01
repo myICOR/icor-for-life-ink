@@ -3,9 +3,37 @@
  * network. What comes back is still a stroke (its points along the clean shape), so the file format does not change
  * and undo brings the rough stroke back. Pure. */
 
-export type ShapeKind = 'line' | 'circle' | 'ellipse' | 'rectangle' | 'triangle';
+import type { Geom } from './geom';
+import { geomPts, snapLine } from './geom';
 
-export interface Recognised { kind: ShapeKind; pts: number[] }
+export type ShapeKind = 'line' | 'arrow' | 'circle' | 'ellipse' | 'rectangle' | 'triangle';
+
+/** The shape, its points along it, and since 1.6.0 its geometry, so it can be edited afterwards. */
+export interface Recognised { kind: ShapeKind; pts: number[]; geom: Geom }
+
+const made = (kind: ShapeKind, geom: Geom): Recognised => ({ kind, geom, pts: geomPts(geom) });
+
+/** A line with a head drawn at its end in the same stroke (a V, or one barb): the long run to the tip, then short
+ *  strokes that go back from it. Generous with the head's size, the most common complaint about arrows. */
+function arrowOf(p: P[], diag: number): Recognised | null {
+  const c = simplify(p, Math.max(3, 0.05 * diag));
+  if (c.length < 3 || c.length > 5) return null;
+  const start = c[0] as P, tip = c[1] as P;
+  const L = dist(start, tip);
+  if (L < 30) return null;
+  const back = { x: (start.x - tip.x) / L, y: (start.y - tip.y) / L };
+  let barbs = 0;
+  for (const q of c.slice(2)) {
+    const d = dist(q, tip);
+    if (d < 0.08 * L) continue; // drawn back to the tip between two barbs
+    if (d > 0.5 * L) return null;
+    const cos = ((q.x - tip.x) * back.x + (q.y - tip.y) * back.y) / d;
+    if (cos < Math.cos((75 * Math.PI) / 180)) return null; // a barb points back along the line
+    barbs++;
+  }
+  if (!barbs) return null;
+  return made('arrow', { t: 'line', p: snapLine(start.x, start.y, tip.x, tip.y), head: 'end' });
+}
 
 type P = { x: number; y: number };
 
@@ -38,30 +66,6 @@ export function simplify(p: P[], eps: number): P[] {
   return [...simplify(p.slice(0, at + 1), eps).slice(0, -1), ...simplify(p.slice(at), eps)];
 }
 
-/** Points every `step` units along a polyline, as flat [x, y, pressure, …] with an even pressure. */
-function sample(corners: P[], step: number, closed: boolean): number[] {
-  const ring = closed ? [...corners, corners[0] as P] : corners;
-  const out: number[] = [];
-  for (let i = 1; i < ring.length; i++) {
-    const a = ring[i - 1] as P, b = ring[i] as P;
-    const n = Math.max(1, Math.ceil(dist(a, b) / step));
-    for (let k = 0; k < n; k++) out.push(a.x + ((b.x - a.x) * k) / n, a.y + ((b.y - a.y) * k) / n, 0.5);
-  }
-  const last = ring[ring.length - 1] as P;
-  out.push(last.x, last.y, 0.5);
-  return out.map((v, i) => (i % 3 === 2 ? v : Math.round(v * 10) / 10));
-}
-
-function ellipsePts(cx: number, cy: number, rx: number, ry: number, step: number): number[] {
-  const n = Math.max(24, Math.ceil((Math.PI * (rx + ry)) / step));
-  const out: number[] = [];
-  for (let k = 0; k <= n; k++) {
-    const t = (k / n) * Math.PI * 2;
-    out.push(Math.round((cx + rx * Math.cos(t)) * 10) / 10, Math.round((cy + ry * Math.sin(t)) * 10) / 10, 0.5);
-  }
-  return out;
-}
-
 /** The clean shape a rough stroke stands for, or null when it is not one of them (handwriting stays handwriting). */
 export function recognise(flat: number[]): Recognised | null {
   const p = points(flat);
@@ -73,10 +77,11 @@ export function recognise(flat: number[]): Recognised | null {
   const len = pathLength(p);
   const first = p[0] as P, last = p[p.length - 1] as P;
   const gap = dist(first, last);
-  const step = 4;
 
-  // a line: nearly as short as the way it took
-  if (gap / len > 0.94) return { kind: 'line', pts: sample([first, last], step, false) };
+  // a line: nearly as short as the way it took; levelled, upright or diagonal when nearly so (1.6.0)
+  if (gap / len > 0.94) return made('line', { t: 'line', p: snapLine(first.x, first.y, last.x, last.y) });
+  const arrow = arrowOf(p, diag);
+  if (arrow) return arrow;
 
   // a closed shape: it ends near where it began
   if (gap > Math.max(0.22 * diag, 0.12 * len)) return null;
@@ -92,13 +97,13 @@ export function recognise(flat: number[]): Recognised | null {
     if (turn < 0.35) c = c.slice(1);
   }
 
-  if (c.length === 3) return { kind: 'triangle', pts: sample(c, step, true) };
+  if (c.length === 3) return made('triangle', { t: 'poly', p: c.flatMap((q) => [Math.round(q.x * 10) / 10, Math.round(q.y * 10) / 10]) });
   if (c.length === 4) {
     // squared up when the sides run nearly along the page, else the four corners as drawn
     const edges = c.map((q, i) => { const r = c[(i + 1) % 4] as P; return Math.atan2(r.y - q.y, r.x - q.x); });
     const square = edges.every((a) => { const m = Math.abs(a) % (Math.PI / 2); return Math.min(m, Math.PI / 2 - m) < 0.26; });
     const box: P[] = [{ x: x0, y: y0 }, { x: x1, y: y0 }, { x: x1, y: y1 }, { x: x0, y: y1 }];
-    return { kind: 'rectangle', pts: sample(square ? box : c, step, true) };
+    return made('rectangle', { t: 'poly', p: (square ? box : c).flatMap((q) => [Math.round(q.x * 10) / 10, Math.round(q.y * 10) / 10]) });
   }
 
   // round: every point about as far from the middle as the box says
@@ -109,7 +114,7 @@ export function recognise(flat: number[]): Recognised | null {
   if (err / p.length > 0.18) return null;
   if (Math.abs(rx - ry) / Math.max(rx, ry) < 0.15) {
     const r = (rx + ry) / 2;
-    return { kind: 'circle', pts: ellipsePts(cx, cy, r, r, step) };
+    return made('circle', { t: 'ellipse', c: [cx, cy], r: [r, r], a: 0 });
   }
-  return { kind: 'ellipse', pts: ellipsePts(cx, cy, rx, ry, step) };
+  return made('ellipse', { t: 'ellipse', c: [cx, cy], r: [rx, ry], a: 0 });
 }

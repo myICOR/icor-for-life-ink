@@ -16,12 +16,41 @@ Part of the [ICOR for Life](https://myicor.com) suite.
 - **Paper, per note.** Blank, lines, grid or dots, with its line height, grid
   size or dot spacing. A default for new notes in the settings.
 - **Pen, pencil and ink.** A pen that feels pressure (the Apple Pencil on
-  Obsidian for iPad; a mouse or trackpad on the desktop), a pencil with grain,
-  and ink like a fountain pen; three widths, four colours that follow the theme
-  and a picker for any other, an eraser, a lasso to move or delete, undo and
-  redo.
-- **Shapes.** Draw a rough line, circle, rectangle or triangle and hold the pen
-  still at the end: it snaps to a clean shape.
+  Obsidian for iPad; a mouse or trackpad on the desktop), a pencil with grain
+  that darkens as you press, and ink like a fountain pen; three widths, four
+  colours that follow the theme, your four latest picked colours, a picker for
+  any other and an eyedropper, undo and redo. Tap the pen again for its card: a
+  sample stroke, pressure and smoothing for each pen, and the fountain pen's
+  nib angle (left-handed too).
+- **Select and change.** Draw around writing with the lasso (freehand or a
+  rectangle), or draw a loop around it with the pen and tap Select. Drag to
+  move, a corner to resize, the handle above to turn. The bar under the
+  selection recolours, changes the width, duplicates, copies, reads it To text
+  or deletes; ⌘C, ⌘X, ⌘V, ⌘D and ⌘A work too, across notes.
+- **Highlighter.** A see-through marker that lies under your writing, never over
+  it; hold at the end and it straightens. Three widths, four colours.
+- **An eraser that cuts.** It takes away only what it touches and leaves the
+  rest with clean ends, or takes whole strokes; three sizes, and it can leave
+  the highlighter (or the ink) alone. Or scribble over writing with the pen
+  and it is gone, no eraser needed.
+- **In your vault, not beside it.** *Insert handwriting here* (a command and
+  the editor's menu) puts a handwritten note right where you are writing,
+  open in Ink beside it; once read, its typed text shows there too. Double-click
+  ink embedded in any note to open it in Ink. Link writing on the page to a
+  note: it is underlined with the note's name, a tap with the hand opens it,
+  and the handwritten note lists its links, so backlinks and the graph see
+  them. Send a selection's text to any note, with a link back to the ink.
+- **Pages and paper.** A notebook can be one endless page or A4, Letter or A5
+  sheets one after another, with a fresh sheet always waiting after the last
+  one you wrote on and the page number at the bottom. Paper follows the theme,
+  or is white, cream or dark (the ink turns light on dark paper). Line height,
+  grid and dot spacing in millimetres.
+- **Shapes.** Draw a rough line, arrow, circle, rectangle or triangle and hold
+  the pen still at the end: it snaps to a clean shape. A nearly level line
+  comes out level (and nearly upright upright, nearly diagonal diagonal);
+  closed shapes get a light tint inside. Tap a shape with the lasso and drag a
+  corner, an end or a side to change it; on grid or dot paper, corners snap to
+  the paper and to other shapes.
 - **To text.** The page, or what the lasso holds, read by the AI you choose
   (Claude, Gemini or GPT, with your own key) and shown right there as typed
   text. On its own, on the iPad as on the computer.
@@ -48,7 +77,7 @@ lands in `01 Inbox/` and opens in Ink. Open it again from anywhere and it
 opens in Ink; the note icon in its header shows it as a note (its properties
 and `## AI Expansion`), the pen icon brings it back.
 
-Keys in Ink: P pen, N pencil, I ink, E eraser, L lasso, ⌘Z undo, ⇧⌘Z redo, Delete removes what
+Keys in Ink: P pen, N pencil, I ink, K highlighter, E eraser, L lasso, ⌘Z undo, ⇧⌘Z redo, Delete removes what
 the lasso holds, Space and drag pans, ⌘ and scroll (or a pinch) zooms.
 
 ## The files
@@ -103,7 +132,11 @@ Without the plugin, the note is still a note that shows your drawing.
   ink beside the SVG when you choose Read with AI or To text; the typed text
   To text brings back, under `## AI Expansion`; one embed line at the end of
   a note you link the ink into, and a new note when you choose to type it up in
-  one. Archive moves the note with Obsidian's own rename, so links follow.
+  one. *Insert handwriting here* puts one embed line where your cursor is.
+  The handwritten note's `## Links in the ink` section, kept to the links on
+  its page. *Send as text* adds the read text at the end of the note you pick,
+  as a callout. Archive moves the note with Obsidian's own rename, so links
+  follow.
   One line per reading with your key in `usage.jsonl` in Ink's plugin folder:
   the day, the AI and model, the tokens and what they cost. No text, no picture.
 - **Never** changes an SVG that is not an Ink file, and never deletes a note.

@@ -9,7 +9,7 @@
  * app would put its own handwriting tools. Android tablets with a stylus and Windows pens arrive as the same pointer events;
  * their eraser end (buttons bit 32) and barrel button (bit 2) erase while held. */
 
-export type Tool = 'pen' | 'eraser' | 'lasso' | 'hand';
+export type Tool = 'pen' | 'highlighter' | 'eraser' | 'lasso' | 'hand';
 
 const HALF_PI = Math.PI / 2;
 

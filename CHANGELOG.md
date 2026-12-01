@@ -2,6 +2,17 @@
 
 All notable changes to ICOR Ink. Versions follow [Semantic Versioning](https://semver.org/).
 
+## [1.9.0] - 2026-12-01
+
+What no handwriting app outside the vault can do (Tom: "a deep Obsidian integration and therefore a real use case to use the plugin over external tools").
+
+### Added
+
+- **Insert handwriting here.** A command and an item in the editor's menu: a new handwritten note is embedded where your cursor is, in any note, and opens in Ink beside it. The drawing shows in your note as you write, and once To text has read it, its typed text shows there too.
+- **Double-click embedded ink** in any note, its picture or the embedded handwritten note, and it opens in Ink beside that note.
+- **Links on the page.** Select writing, tap Link and pick a note: the ink is underlined in the link colour with the note's name beside it. Tap it with the hand, or Open on the selection bar, and that note opens. The handwritten note keeps a *Links in the ink* section listing them, so the linked notes show the handwriting in their backlinks and the graph draws the line.
+- **Send as text to a note.** Select writing, tap Send and pick a note: the AI reads it (with your subscription or key, within your limits) and the text is added at the end of that note as a callout naming the handwritten note it came from. It is kept under AI Expansion too.
+
 ## [1.3.1] - 2026-12-01
 
 ### Added

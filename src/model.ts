@@ -2,6 +2,9 @@
  * no DOM, so test/model.test.mjs runs it in Node. The schema's `handwriting` type names the same values
  * (ink_mode, paper); this file is the plugin's copy of them, and test/schema.test.mjs keeps the two in step. */
 
+import type { Geom } from './geom';
+import { normaliseGeom } from './geom';
+
 export const MODES = ['notebook', 'canvas'] as const;
 export type Mode = (typeof MODES)[number];
 
@@ -17,9 +20,29 @@ export type Picked = `#${string}`;
 export type StrokeColour = Colour | Picked;
 
 /** The ink types (Tom, 2026-11-30): a pen (pressure and tilt), a pencil (thinner, see-through, grain; tilt shades)
- *  and ink, a fountain pen (strong pressure contrast, tapered starts and ends). */
-export const KINDS = ['pen', 'pencil', 'ink'] as const;
+ *  and ink, a fountain pen (strong pressure contrast, tapered starts and ends). The highlighter (1.4.0) is a kind of
+ *  stroke too: an even, see-through line drawn under all the ink. */
+export const KINDS = ['pen', 'pencil', 'ink', 'highlighter'] as const;
 export type Kind = (typeof KINDS)[number];
+/** The kinds the pen tool writes with; the highlighter has its own tool. */
+export type PenKind = Exclude<Kind, 'highlighter'>;
+
+/** The highlighter's widths, as its line's thickness in page units, and its colours: fixed, so a highlight looks the
+ *  same in light and dark. */
+export const HIGHLIGHT_WIDTHS = [10, 16, 24] as const;
+export const HIGHLIGHT_COLOURS = ['#ffd84a', '#8be37a', '#7cc8ff', '#ff9ad5'] as const;
+
+/** A stroke drawn as an even line of its width (a clean shape, a highlight) rather than as a filled outline. */
+export function drawnAsLine(s: Pick<Stroke, 'shape' | 'kind'>): boolean {
+  return s.shape === true || s.kind === 'highlighter';
+}
+
+/** Strokes in the order they are painted: every highlight first, under the ink, then the rest as drawn. */
+export function paintOrder<T extends Pick<Stroke, 'kind'>>(strokes: Iterable<T>): T[] {
+  const under: T[] = [], over: T[] = [];
+  for (const s of strokes) (s.kind === 'highlighter' ? under : over).push(s);
+  return under.concat(over);
+}
 
 /** Three pen widths, as the stroke's diameter in page units at full pressure. */
 export const WIDTHS = [2, 3.5, 6] as const;
@@ -33,6 +56,29 @@ export const PAPER_SIZE = { min: 12, max: 96, default: 32 } as const;
 /** A notebook page is this wide in page units; it grows downward without end. */
 export const PAGE_WIDTH = 820;
 
+/** Page units in a millimetre: a notebook is as wide as an A4 sheet (210 mm), so spacing reads in real units (1.8.0). */
+export const UNITS_PER_MM = PAGE_WIDTH / 210;
+
+/** Pages for a notebook (1.8.0): absent is one endless page, as before; else sheets of this shape, one after another. */
+export const PAGE_SIZES = ['a4', 'letter', 'a5'] as const;
+export type PageSize = (typeof PAGE_SIZES)[number];
+/** A sheet's height against its width, portrait. */
+export const PAGE_RATIO: Record<PageSize, number> = { a4: 297 / 210, letter: 11 / 8.5, a5: 210 / 148 };
+export const isPageSize = (v: unknown): v is PageSize => typeof v === 'string' && (PAGE_SIZES as readonly string[]).includes(v);
+
+/** The paper's own colour (1.8.0): absent follows the theme, as before; else white, cream or dark paper. */
+export const PAPER_COLOURS = ['white', 'cream', 'dark'] as const;
+export type PaperColour = (typeof PAPER_COLOURS)[number];
+export const isPaperColour = (v: unknown): v is PaperColour => typeof v === 'string' && (PAPER_COLOURS as readonly string[]).includes(v);
+/** The paper, its lines and dots, as fixed colours. */
+export const PAPER_HEX: Record<PaperColour, { page: string; line: string; dot: string }> = {
+  white: { page: '#ffffff', line: 'rgba(30,35,40,0.14)', dot: 'rgba(30,35,40,0.24)' },
+  cream: { page: '#f7f2e3', line: 'rgba(80,60,30,0.16)', dot: 'rgba(80,60,30,0.26)' },
+  dark: { page: '#1f2023', line: 'rgba(236,233,226,0.13)', dot: 'rgba(236,233,226,0.22)' },
+};
+/** The named inks on dark paper: light, so they read there whatever the theme. */
+export const INK_HEX_ON_DARK: Record<Colour, string> = { ink: '#ece9e2', blue: '#7fa2ff', red: '#ff7f7f', green: '#62d69c' };
+
 /** One stroke: flat points [x, y, pressure, x, y, pressure, …] in page units, pressure 0 to 1. `pen` is true when a
  *  pen drew it (its pressure is real); a mouse or finger stroke has its pressure simulated from speed. */
 export interface Stroke {
@@ -45,6 +91,37 @@ export interface Stroke {
   kind?: Kind;
   /** a clean shape the shape converter made from a rough one: drawn with an even line */
   shape?: boolean;
+  /** the clean shape's geometry, so it can be edited afterwards (1.6.0); its points follow it */
+  geom?: Geom;
+  /** a closed shape filled with a light tint of its colour (1.6.0) */
+  fill?: boolean;
+  /** how much the pen answers pressure, 0 (an even line) to 1; absent is the pen's own (1.7.0) */
+  ps?: number;
+  /** how much the line is smoothed, 0 to 1; absent is the pen's own (1.7.0) */
+  sm?: number;
+  /** a fountain pen's nib angle in degrees, fixed when the stroke began; absent is -45 (1.7.0) */
+  nib?: number;
+  /** the note this ink links to, as a link text (1.9.0): a tap on it opens that note */
+  link?: string;
+}
+
+/** The notes a page's ink links to, each once. */
+export function inkLinks(strokes: Stroke[]): string[] {
+  return [...new Set(strokes.map((s) => s.link).filter((l): l is string => !!l))];
+}
+
+/** A pen's own style, as the pen card sets it: pressure and smoothing, 0 to 1, and for ink the nib angle. */
+export interface PenStyle { ps: number; sm: number; nib: number }
+export const DEFAULT_PEN_STYLE: PenStyle = { ps: 0.5, sm: 0.5, nib: -45 };
+
+/** A pencil's opacity: darker the harder it was pressed (1.7.0), from its points' pressure. */
+export function pencilAlpha(s: Pick<Stroke, 'pts' | 'pen' | 'ps'>): number {
+  if (!s.pen) return 0.62;
+  let sum = 0, n = 0;
+  for (let i = 2; i < s.pts.length; i += 3) { sum += s.pts[i] ?? 0.5; n++; }
+  const p = n ? sum / n : 0.5;
+  const k = (s.ps ?? 0.5) * 2;
+  return Math.round(Math.max(0.3, Math.min(0.92, 0.62 + (p - 0.5) * 0.7 * k)) * 100) / 100;
 }
 
 export interface InkDoc {
@@ -54,7 +131,27 @@ export interface InkDoc {
   size: number;
   /** the notebook's page width; a canvas ignores it */
   width: number;
+  /** pages for a notebook (1.8.0); absent is one endless page */
+  page?: PageSize;
+  /** the paper's colour (1.8.0); absent follows the theme */
+  paperColour?: PaperColour;
   strokes: Stroke[];
+}
+
+/** A notebook page's height in page units, or null for one endless page. */
+export function pageHeight(doc: Pick<InkDoc, 'mode' | 'page' | 'width'>): number | null {
+  return doc.mode === 'notebook' && doc.page ? Math.round(doc.width * PAGE_RATIO[doc.page]) : null;
+}
+
+/** How many pages a notebook shows: every page with ink, and one empty page after them, so there is always a fresh
+ *  page to write on (1.8.0). */
+export function pageCount(inkBottom: number, pageH: number): number {
+  return Math.max(1, Math.floor(Math.max(0, inkBottom) / pageH) + 2);
+}
+
+/** A spacing in page units as millimetres, to the half. */
+export function inMm(units: number): number {
+  return Math.round((units / UNITS_PER_MM) * 2) / 2;
 }
 
 export function isMode(v: unknown): v is Mode { return typeof v === 'string' && (MODES as readonly string[]).includes(v); }
@@ -96,6 +193,14 @@ export function roundPts(pts: number[]): number[] {
   return pts.map((v, i) => (i % 3 === 2 ? Math.round(v * 100) / 100 : Math.round(v * 10) / 10));
 }
 
+/** A stroke as plain ink: without a shape's geometry and fill (a piece the eraser left, for instance). */
+export function plainInk(s: Stroke): Stroke {
+  const out: Stroke = { ...s };
+  delete out.geom;
+  delete out.fill;
+  return out;
+}
+
 /** Anything read back from a file, made into a valid stroke, or null when it cannot be one. */
 export function normaliseStroke(raw: unknown): Stroke | null {
   if (!raw || typeof raw !== 'object') return null;
@@ -112,6 +217,15 @@ export function normaliseStroke(raw: unknown): Stroke | null {
   };
   if (isKind(r.kind) && r.kind !== 'pen') out.kind = r.kind;
   if (r.shape === true) out.shape = true;
+  const unit = (v: unknown) => (typeof v === 'number' && v >= 0 && v <= 1 ? Math.round(v * 100) / 100 : undefined);
+  const ps = unit(r.ps), sm = unit(r.sm);
+  if (ps !== undefined) out.ps = ps;
+  if (sm !== undefined) out.sm = sm;
+  if (typeof r.nib === 'number' && r.nib >= -90 && r.nib <= 90) out.nib = Math.round(r.nib);
+  if (typeof r.link === 'string' && r.link.trim() && r.link.length < 300) out.link = r.link.trim();
+  const geom = out.shape ? normaliseGeom(r.geom) : undefined;
+  if (geom) out.geom = geom;
+  if (geom && r.fill === true && geom.t !== 'line') out.fill = true;
   return out;
 }
 
@@ -119,7 +233,7 @@ export function normaliseDoc(raw: unknown): InkDoc {
   const r = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {};
   const strokes = Array.isArray(r.strokes) ? r.strokes.map(normaliseStroke).filter((s): s is Stroke => s !== null) : [];
   const width = typeof r.width === 'number' && r.width >= 200 && r.width <= 4000 ? r.width : PAGE_WIDTH;
-  return {
+  const out: InkDoc = {
     version: 1,
     mode: isMode(r.mode) ? r.mode : 'notebook',
     paper: isPaper(r.paper) ? r.paper : 'lines',
@@ -127,4 +241,7 @@ export function normaliseDoc(raw: unknown): InkDoc {
     width,
     strokes,
   };
+  if (isPageSize(r.page)) out.page = r.page;
+  if (isPaperColour(r.paperColour)) out.paperColour = r.paperColour;
+  return out;
 }
