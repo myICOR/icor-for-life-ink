@@ -549,7 +549,7 @@
 }
 
 /* Focus on the page (1.14.0): Obsidian's own interface hidden around Ink; the class twice outweighs Obsidian's own
-   rules without !important, and the one pane left fills the window */
+   rules without !important, and the one pane left fills the window (its tab group is marked icor-ink-focus-tabs) */
 body.icor-ink-focus.icor-ink-focus .workspace-ribbon,
 body.icor-ink-focus.icor-ink-focus .status-bar,
 body.icor-ink-focus.icor-ink-focus .titlebar,
@@ -561,7 +561,7 @@ body.icor-ink-focus.icor-ink-focus .workspace-leaf.is-ink-focus .view-header,
 body.icor-ink-focus.icor-ink-focus .mobile-navbar,
 body.icor-ink-focus.icor-ink-focus .mobile-toolbar,
 body.icor-ink-focus.icor-ink-focus .workspace-drawer-ribbon,
-body.icor-ink-focus.icor-ink-focus .workspace-tabs:not(:has(.is-ink-focus)) {
+body.icor-ink-focus.icor-ink-focus .workspace-tabs:not(.icor-ink-focus-tabs) {
   display: none;
 }
 

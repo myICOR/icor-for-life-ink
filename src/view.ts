@@ -184,6 +184,8 @@ export class InkView extends EditableFileView {
   private card: HTMLElement | null = null;
   /** focus: Obsidian's own interface hidden around the page (1.14.0) */
   private focused = false;
+  /** The tab group that holds this view while it has the focus: it stays, every other group is hidden. */
+  private focusTabs: Element | null = null;
   /** the colour card, open under the More colours button (1.14.0) */
   private colourPop: HTMLElement | null = null;
   /** the eyedropper: the next tap on the page picks a colour from the ink there */
@@ -1051,6 +1053,9 @@ export class InkView extends EditableFileView {
     const leaf = this.containerEl.closest('.workspace-leaf');
     document.body.toggleClass('icor-ink-focus', on);
     leaf?.toggleClass('is-ink-focus', on);
+    this.focusTabs?.removeClass('icor-ink-focus-tabs');
+    this.focusTabs = on ? leaf?.closest('.workspace-tabs') ?? null : null;
+    this.focusTabs?.addClass('icor-ink-focus-tabs');
     if (Platform.isDesktopApp) {
       try {
         if (on && !document.fullscreenElement) void document.documentElement.requestFullscreen();
