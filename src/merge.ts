@@ -1,4 +1,4 @@
-/* Two devices, one note (1.2.1, Tom: "it's not properly syncing … it takes forever, or never shows up at all"). When
+/* Two devices, one note (1.2.1: "it's not properly syncing … it takes forever, or never shows up at all"). When
  * the ink file changes underneath an open note (Obsidian Sync brought the other device's strokes) while this view has
  * strokes of its own not yet saved, neither side may simply win: the newer file would wipe the other device's ink.
  * Every stroke has its own id, so the two are merged against the file both started from (`base`): what the other

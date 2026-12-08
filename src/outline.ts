@@ -26,7 +26,7 @@ function options(s: Shape, last: boolean) {
   return { size: s.width, thinning: Math.min(0.95, (s.pen ? 0.6 : 0.5) * k), smoothing: smooth(0.5, 0.25, 0.85), streamline: smooth(s.pen ? 0.35 : 0.5, 0.1, 0.75), simulatePressure, last };
 }
 
-/** Ink, a fountain pen with a broad nib (1.1.1, Tom on the iPad: "always the same style"): the width follows the
+/** Ink, a fountain pen with a broad nib (1.1.1, feedback on the iPad: "always the same style"): the width follows the
  *  direction of the stroke, thick across the nib and a hairline along it, like calligraphy, and grows with pressure;
  *  the ends taper. Its own outline, because perfect-freehand's width follows pressure only. */
 export function nibOutline(s: Pick<Stroke, 'width' | 'pen' | 'pts'> & Partial<Pick<Stroke, 'nib' | 'ps'>>, last = true): number[][] {

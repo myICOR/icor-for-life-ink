@@ -7,7 +7,7 @@
  *
  * Two canvases: the paper and the saved ink below, the stroke being drawn (and the lasso) above, so a new stroke never
  * redraws the page. Each saved stroke's Path2D is kept, and only strokes in view are painted. */
-import { FileView, Menu, Notice, Platform, TFile, loadPdfJs, parseYaml, setIcon } from 'obsidian';
+import { EditableFileView, Menu, Notice, Platform, TFile, loadPdfJs, parseYaml, setIcon } from 'obsidian';
 import type { WorkspaceLeaf } from 'obsidian';
 import { boxesMeet, hitsStroke, inBox, lassoSelect, strokeBox, unionBox } from './geometry';
 import type { Box } from './geometry';
@@ -17,6 +17,7 @@ import { COLOURS, DEFAULT_PEN_STYLE, inkLinks, pdfTops, INK_HEX, INK_HEX_ON_DARK
 import type { Colour, InkDoc, Mode, PageSize, Paper, PaperColour, PenKind, Stroke, StrokeColour } from './model';
 import { Cut, thinLine } from './erase';
 import { PdfPicker } from './picker';
+import { bareTitle, isDefaultName, lastAiText, nameSuggestion, suggestionLine } from './name';
 import { guide } from './guides';
 import { adjustHeld, closed, geomPts, insideGeom, latticeOf, moveVertex, snapGeom, snapLine, snapMove, snapPoint, vertexAt, vertices } from './geom';
 import type { Lattice } from './geom';
@@ -31,6 +32,7 @@ import type { Tool } from './input';
 import { isHandwritingNote, linkTarget } from './note';
 import { inkPath } from './render';
 import { LiveTrace, tracesNib } from './trace';
+import { barPlan, pageShift } from './fit';
 import { notebookHeight, paperMarks } from './paper';
 import { MODE_WORDS, PAPER_WORDS } from './settings';
 import { HIGHLIGHT_ALPHA, SHAPE_FILL_ALPHA, fromSvg, toSvg } from './svg';
@@ -58,7 +60,7 @@ const TOOL_WORDS: Record<Tool, { label: string; icon: string; key: string }> = {
   lasso: { label: 'Lasso', icon: 'lasso', key: 'L' },
   hand: { label: 'Hand, to move the page', icon: 'hand', key: 'H' },
 };
-/** The ink types in the toolbar (Tom, 2026-11-30): each writes with the pen tool. */
+/** The ink types in the toolbar (2026-11-30): each writes with the pen tool. */
 const KIND_WORDS: Record<PenKind, { label: string; icon: string; key: string }> = {
   pen: { label: 'Pen', icon: 'pen-line', key: 'P' },
   pencil: { label: 'Pencil', icon: 'pencil', key: 'N' },
@@ -91,7 +93,10 @@ let clipboard: Stroke[] = [];
 interface Theme { page: string; desk: string; line: string; dot: string; sel: string; link: string; ink: Record<Colour, string> }
 interface Gesture { kind: 'pan' | 'pinch'; startCam: { x: number; y: number; z: number }; sx: number; sy: number; dist: number }
 
-export class InkView extends FileView {
+/* An EditableFileView since 1.19.0 (ICOR-77): its title in the view header is Obsidian's own, renamed in place (↵ or
+ * leaving it), as an image's or a PDF's. Naming a handwritten note happens there, never in a dialog; the plugin's
+ * rename listener keeps the ink file in step. */
+export class InkView extends EditableFileView {
   override allowNoFile = false;
   override navigation = true;
 
@@ -127,6 +132,9 @@ export class InkView extends FileView {
   /** which To text request is the current one: a new request or Close moves it on, so a late answer is dropped */
   readRun = 0;
   private textPanel: HTMLElement | null = null;
+  /** the name read from the handwriting, offered under the title while the note has the name it was made with */
+  private suggestion = '';
+  private suggestEl: HTMLElement | null = null;
   private grains = new Map<string, CanvasPattern>();
   /** the shape converter: when the pen is held still this long at the end of a stroke, the stroke becomes a shape */
   private holdTimer: number | null = null;
@@ -205,6 +213,8 @@ export class InkView extends FileView {
   override canAcceptExtension(): boolean { return false; }
 
   override async onOpen(): Promise<void> {
+    // Obsidian's editable title in the view header (EditableFileView wires it here)
+    await super.onOpen();
     const root = this.contentEl;
     root.empty();
     root.addClass('icor-ink');
@@ -238,7 +248,7 @@ export class InkView extends FileView {
     // the live layer is drawn on every pen move: a low-latency canvas where the browser has one (Chromium; WebKit
     // ignores the hint), asked for before any other context
     this.live.getContext('2d', { desynchronized: true });
-    // To text, bottom left (Tom, 2026-11-30, where the double-tap stand-in was): the page, or what the lasso holds,
+    // To text, bottom left (2026-11-30, where the double-tap stand-in was): the page, or what the lasso holds,
     // read by the person's own AI and shown right here as typed text
     this.toText = root.createEl('button', { cls: 'icor-ink__totext ik-btn ik-float', attr: { type: 'button', 'aria-label': 'Convert the handwriting to typed text' } });
     setIcon(this.toText.createSpan({ cls: 'icor-ink__totext-icon' }), 'scan-text');
@@ -258,6 +268,7 @@ export class InkView extends FileView {
     this.registerEvent(this.app.metadataCache.on('changed', (f) => { if (f === this.file) this.onPropsChanged(); }));
     this.drawBar();
     this.applyBarPlace();
+    this.wireTitle();
     // focus never outlives the view; leaving the desktop's full screen (its own Escape) leaves focus too
     this.register(() => this.toggleFocus(false));
     this.registerDomEvent(document, 'fullscreenchange', () => { if (this.focused && Platform.isDesktopApp && !document.fullscreenElement) this.toggleFocus(false); });
@@ -266,6 +277,7 @@ export class InkView extends FileView {
   override async onClose(): Promise<void> {
     this.toggleFocus(false);
     this.closeColourCard();
+    this.toggleOverflow(false);
     this.closeCard();
     await this.flush();
   }
@@ -273,6 +285,7 @@ export class InkView extends FileView {
   /* ---------------------------------------------------------------- the file */
 
   override async onLoadFile(file: TFile): Promise<void> {
+    this.setSuggestion(nameSuggestion(file.basename, lastAiText(await this.app.vault.cachedRead(file))));
     this.history.clear();
     this.selection.clear();
     this.fitted = false;
@@ -312,7 +325,7 @@ export class InkView extends FileView {
       // the linked SVG is not an ink file: show nothing and never write over it
       this.readOnly = true;
       this.doc = emptyDoc();
-      new Notice(`${ink.name} is not an ICOR Ink file, so it is shown read-only and never changed.`);
+      new Notice(`${ink.name} is not an ICOR Handwriting file, so it is shown read-only and never changed.`);
     } else {
       this.doc = parsed ?? emptyDoc(this.plugin.settings.mode, this.plugin.settings.paper, this.plugin.settings.size);
     }
@@ -327,7 +340,15 @@ export class InkView extends FileView {
     this.paint();
   }
 
-  override async onUnloadFile(): Promise<void> {
+  /** Named (here, in the file list, anywhere): the offer under the title goes with the name it was made with. */
+  override async onRename(file: TFile): Promise<void> {
+    await super.onRename(file);
+    if (!isDefaultName(file.basename)) this.setSuggestion('');
+  }
+
+  override async onUnloadFile(file: TFile): Promise<void> {
+    this.setSuggestion('');
+    await super.onUnloadFile(file);
     await this.flush();
     this.inkFile = null;
   }
@@ -509,7 +530,7 @@ export class InkView extends FileView {
     grip.addEventListener('pointerdown', (e) => this.dragBar(e, grip));
     grip.addEventListener('dblclick', () => this.placeBar(null));
 
-    // one pen button with a dropdown for pen, pencil and ink (1.2.0, Tom); the eraser and the lasso edit; the hand moves
+    // one pen button with a dropdown for pen, pencil and ink (1.2.0); the eraser and the lasso edit; the hand moves
     const tools = bar.createDiv({ cls: 'ik-seg icor-ink__tools', attr: { role: 'group', 'aria-label': 'Tool' } });
     const kw = KIND_WORDS[this.kind];
     const pen = tools.createEl('button', { cls: 'icor-ink__pen', attr: { type: 'button', 'aria-label': `${kw.label} (${kw.key})`, 'aria-pressed': String(this.tool === 'pen') } });
@@ -568,7 +589,7 @@ export class InkView extends FileView {
       b.createSpan({ cls: `icor-ink__swatch is-${c}` });
       b.addEventListener('click', () => { this.colour = c; if (this.tool !== 'pen') this.tool = 'pen'; this.drawBar(); });
     }
-    // one more button holds the rest (1.14.0, Tom: the bar "looks bad this way with the huge process button and two
+    // one more button holds the rest (1.14.0: the bar "looks bad this way with the huge process button and two
     // rows"): the colours picked last, the system's picker and the eyedropper
     const custom = this.plugin.settings.picked;
     if (this.tool !== 'highlighter') {
@@ -586,11 +607,112 @@ export class InkView extends FileView {
     iconBtn(edits, 'zoom-in', 'Writing magnifier (M)', () => this.toggleMag(!this.mag), { pressed: !!this.mag });
     iconBtn(edits, this.focused ? 'minimize' : 'maximize', this.focused ? 'Leave focus (F)' : 'Focus on the page (F)', () => this.toggleFocus(), { pressed: this.focused });
 
-    // Process, the view's one marker: small, an icon (1.14.0)
+    // what does not fit the page goes into More (1.15.6); hidden while everything fits
+    const overflowBtn = bar.createEl('button', { cls: 'ik-icon-btn icor-ink__overflowbtn', attr: { type: 'button', 'aria-label': 'More tools', 'aria-expanded': String(this.overflowOpen) } });
+    setIcon(overflowBtn, 'more-horizontal');
+    overflowBtn.addEventListener('click', () => this.toggleOverflow(!this.overflowOpen));
+    // Process: a calm button that shows its key, not a filled marker (1.16.1, INKLINER: "removing the prominent accent
+    // color buttons … distracting from the calm and clear approach"); the page is the view's one focus
     const end = bar.createDiv({ cls: 'icor-ink__end' });
-    const process = end.createEl('button', { cls: 'ik-btn ik-btn--sm ik-btn--marker icor-ink__process', attr: { type: 'button', 'aria-label': 'Process' } });
+    const process = end.createEl('button', { cls: 'ik-btn ik-btn--sm icor-ink__process', attr: { type: 'button', 'aria-label': `Process (${Platform.isMacOS ? '⌘' : 'Ctrl+'}↵)` } });
     setIcon(process, 'check-check');
+    this.processKey = Platform.isDesktop ? process.createSpan({ cls: 'ik-key', text: Platform.isMacOS ? '⌘↵' : 'Ctrl ↵' }) : null;
     process.addEventListener('click', (ev) => this.plugin.processMenu(this, ev));
+    this.processBtn = process;
+    this.barGroups = [tools, widths, colours, edits];
+    this.barMore = overflowBtn;
+    this.barEnd = end;
+    this.fitBar();
+  }
+
+  /* ---------------------------------------------------------------- the bar on any page width (1.15.6) */
+
+  private barGroups: HTMLElement[] = [];
+  private processBtn: HTMLElement | null = null;
+  private processKey: HTMLElement | null = null;
+
+  /** Opens Process from the keyboard or a command, under its button. */
+  openProcess() {
+    const r = this.processBtn?.getBoundingClientRect();
+    this.plugin.processMenu(this, r ? { x: r.left, y: r.bottom + 4 } : null);
+  }
+  private barMore: HTMLElement | null = null;
+  private barEnd: HTMLElement | null = null;
+  /** the groups that did not fit, in the bar's order, shown in the More card while it is open */
+  private overflowed: HTMLElement[] = [];
+  private overflowOpen = false;
+  private overflowCard: HTMLElement | null = null;
+  private overflowOff: (() => void) | null = null;
+
+  /** Fits the bar to the page: every group back in its place, then as many as needed from the end into More. */
+  private fitBar() {
+    const bar = this.bar, more = this.barMore, end = this.barEnd;
+    if (!bar || !more || !end || !this.barGroups.length) return;
+    for (const g of this.barGroups) bar.insertBefore(g, more);
+    more.show();
+    const upright = bar.hasClass('is-vertical');
+    const along = (el: Element) => { const r = el.getBoundingClientRect(); return upright ? r.height : r.width; };
+    const room = (upright ? this.contentEl.clientHeight : this.contentEl.clientWidth) - 24;
+    bar.appendChild(end);
+    const key = this.processKey;
+    key?.show();
+    const grip = bar.querySelector('.icor-ink__grip');
+    // groups into More from the end; then Process without its key cap; then Process into More (1.17.1): never clipped
+    const plan = room > 0
+      ? barPlan({ groups: this.barGroups.map(along), grip: (grip ? along(grip) : 0) + 10, process: along(end), keyCap: key ? along(key) + 6 : 0, more: along(more), gap: 6, room })
+      : { overflow: 0, keyCap: true, processInMore: false };
+    const k = plan.overflow;
+    this.overflowed = k > 0 ? this.barGroups.slice(this.barGroups.length - k) : [];
+    if (plan.processInMore) this.overflowed.push(end);
+    for (const g of this.overflowed) g.detach();
+    key?.toggle(plan.keyCap);
+    more.toggle(this.overflowed.length > 0);
+    if (!this.overflowed.length) this.toggleOverflow(false);
+    else if (this.overflowOpen) this.fillOverflow();
+  }
+
+  /** Opens or closes the More card under its button. */
+  private toggleOverflow(open: boolean) {
+    this.overflowOpen = open && this.overflowed.length > 0;
+    this.barMore?.setAttr('aria-expanded', String(this.overflowOpen));
+    if (!this.overflowOpen) {
+      this.overflowOff?.();
+      this.overflowOff = null;
+      for (const g of this.overflowed) g.detach();
+      this.overflowCard?.remove();
+      this.overflowCard = null;
+      this.stage?.removeClass('is-shifted');
+      return;
+    }
+    this.fillOverflow();
+  }
+
+  private fillOverflow() {
+    const more = this.barMore;
+    if (!more) return;
+    let card = this.overflowCard;
+    if (!card) {
+      const made = this.contentEl.createDiv({ cls: 'icor-ink__overflow ik-panel ik-float', attr: { role: 'dialog', 'aria-label': 'More tools' } });
+      card = made;
+      this.overflowCard = made;
+      const away = (ev: PointerEvent) => {
+        const t = ev.target;
+        // a card or menu opened from inside it (colours, paper) does not close it
+        if (!(t instanceof Node) || made.contains(t) || more.contains(t) || this.colourPop?.contains(t) || (t.instanceOf(Element) && t.closest('.menu'))) return;
+        this.toggleOverflow(false);
+      };
+      window.setTimeout(() => document.addEventListener('pointerdown', away, true), 0);
+      this.overflowOff = () => document.removeEventListener('pointerdown', away, true);
+    }
+    card.empty();
+    for (const g of this.overflowed) card.appendChild(g);
+    const r = more.getBoundingClientRect(), host = this.contentEl.getBoundingClientRect();
+    const x = Math.max(8, Math.min(r.right - host.left - card.offsetWidth, host.width - card.offsetWidth - 8));
+    card.setCssProps({ '--x': `${Math.round(x)}px`, '--y': `${Math.round(r.bottom - host.top + 8)}px` });
+    // the page moves down by the card while it is open, so nothing written lies under it (1.17.1)
+    const c = card.getBoundingClientRect();
+    this.stage.setCssProps({ '--icor-ink-shift': `${pageShift(c.bottom, c.top)}px` });
+    this.stage.addClass('is-shifted');
   }
 
   /** The eraser's choices (1.4.0): cut away only what it touches (the default) or take whole strokes, and what it
@@ -889,6 +1011,7 @@ export class InkView extends FileView {
     this.bar.toggleClass('is-left', side === 'left');
     this.bar.toggleClass('is-right', side === 'right');
     if (ok) this.bar.setCssProps({ '--bar-x': `${(at.fx as number) * 100}%`, '--bar-y': `${(at.fy as number) * 100}%` });
+    this.fitBar();
   }
 
   /** Drags the bar by its grip, kept inside the view. */
@@ -1040,7 +1163,7 @@ export class InkView extends FileView {
   }
 
   /** The text To text brought back, in a panel over the page: selectable, with Copy; `null` closes it. */
-  showText(state: { reading: true } | { text: string; note: string; cost?: string[] } | { error: string; cost?: string[] } | null) {
+  showText(state: { reading: true } | { text: string; note: string; cost?: string[]; suggest?: string } | { error: string; cost?: string[] } | null) {
     this.textPanel?.remove();
     this.textPanel = null;
     if (this.toText) this.toText.disabled = !!state && 'reading' in state;
@@ -1065,7 +1188,74 @@ export class InkView extends FileView {
     foot.createSpan({ cls: 'ik-meta', text: state.note });
     const copy = foot.createEl('button', { cls: 'ik-btn ik-btn--sm', text: 'Copy', attr: { type: 'button' } });
     copy.addEventListener('click', () => { void navigator.clipboard.writeText(state.text).then(() => copy.setText('Copied')); });
+    // a note still called "Handwritten note": its first words offered as its name, as one quiet line under the
+    // title (1.19.0, ICOR-77; a button in this panel before)
+    if (state.suggest) this.setSuggestion(state.suggest);
     costs(state.cost);
+  }
+
+  /* ---------------------------------------------------------------- naming, in the title (1.19.0, ICOR-77) */
+
+  /** The view header's title: Obsidian's own, editable (EditableFileView). 1.19.1: not called titleEl, which Obsidian
+   *  1.15 sets on every view as an element (the method was shadowed: "this.titleEl is not a function", the view failed
+   *  to open). */
+  headerTitle(): HTMLElement | null {
+    return this.containerEl.querySelector<HTMLElement>('.view-header-title');
+  }
+
+  /** Puts the cursor in the title with the name after its date selected, so typing names the note and the date stays
+   *  in front. Obsidian renames on ↵ or when the title is left. */
+  focusTitle() {
+    const t = this.headerTitle();
+    const file = this.file;
+    if (!t || !file) return;
+    t.focus();
+    const node = t.firstChild;
+    const sel = t.doc.getSelection();
+    if (!sel) return;
+    const r = t.doc.createRange();
+    const text = node?.textContent ?? '';
+    const from = text.length - bareTitle(text).length;
+    if (node && node.nodeType === Node.TEXT_NODE) { r.setStart(node, from); r.setEnd(node, text.length); } else r.selectNodeContents(t);
+    sel.removeAllRanges();
+    sel.addRange(r);
+  }
+
+  /** ↵ in the title while it still says the name the note was made with, and a name was read: that name, through the
+   *  plugin's nameNote (the date kept in front). A title the person changed is Obsidian's to rename. */
+  private wireTitle() {
+    const t = this.headerTitle();
+    if (!t) return;
+    this.registerDomEvent(t, 'keydown', (e: KeyboardEvent) => {
+      const file = this.file;
+      if (e.key !== 'Enter' || e.isComposing || !this.suggestion || !file || (t.textContent ?? '').trim() !== file.basename) return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      this.applySuggestion();
+    }, { capture: true });
+  }
+
+  /** The quiet line under the title, "Name it “Roof plan”? ↵", or none. */
+  setSuggestion(name: string) {
+    this.suggestion = this.file && isDefaultName(this.file.basename) ? name : '';
+    this.suggestEl?.remove();
+    this.suggestEl = null;
+    if (!this.suggestion) return;
+    const line = this.contentEl.createDiv({ cls: 'icor-ink__suggest ik-meta', attr: { role: 'button', tabindex: '0', 'aria-label': `${suggestionLine(this.suggestion)} Enter names it` } });
+    line.createSpan({ text: suggestionLine(this.suggestion) });
+    line.createSpan({ cls: 'ik-key ik-key--quiet', text: '↵', attr: { 'aria-hidden': 'true' } });
+    line.addEventListener('click', () => this.applySuggestion());
+    line.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); this.applySuggestion(); } });
+    this.suggestEl = line;
+  }
+
+  private applySuggestion() {
+    const file = this.file;
+    const name = this.suggestion;
+    if (!file || !name) return;
+    this.setSuggestion('');
+    this.headerTitle()?.blur();
+    void this.plugin.nameNote(file, name);
   }
 
   private setTool(t: Tool) {
@@ -1089,6 +1279,7 @@ export class InkView extends FileView {
     if (!this.fitted) this.fit();
     else this.clamp();
     this.sizeMag();
+    this.fitBar();
     this.paint();
   }
 
@@ -1629,6 +1820,7 @@ export class InkView extends FileView {
     if (mod && k === 'v' && clipboard.length) { e.preventDefault(); this.paste(); return; }
     if (mod && k === 'd' && this.selection.size) { e.preventDefault(); this.duplicateSelection(); return; }
     if (mod && k === 'a') { e.preventDefault(); this.selectAll(); return; }
+    if (mod && e.key === 'Enter') { e.preventDefault(); this.openProcess(); return; }
     if (mod || e.altKey) return;
     if ((e.key === 'Delete' || e.key === 'Backspace') && this.selection.size) { e.preventDefault(); this.deleteSelection(); return; }
     if (e.key === 'Escape' && this.selection.size) { this.selection.clear(); this.paint(); return; }

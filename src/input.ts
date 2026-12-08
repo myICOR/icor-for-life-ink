@@ -1,4 +1,4 @@
-/* What the pen, the fingers and the buttons mean, iPad first (Tom, 2026-11-30: "iPad optimized … working best with
+/* What the pen, the fingers and the buttons mean, iPad first (2026-11-30: "iPad optimized … working best with
  * apple pencil and all its features … and any device that would be capable"). Pure: the view hands in the numbers
  * a pointer event carries, so test/input.test.mjs runs it in Node.
  *
@@ -51,7 +51,7 @@ export function inkPressure(pressure: number, altitude: number, pen: boolean, ti
   return Math.round(Math.max(0.05, Math.min(1, p + shade)) * 100) / 100;
 }
 
-/** How flat the pen lies, for the pencil's shading (1.14.0, Tom: "pencil should get tilt recognition so shading works
+/** How flat the pen lies, for the pencil's shading (1.14.0: "pencil should get tilt recognition so shading works
  *  too"): 0 held upright down to 45 degrees, rising to 1 laid flatter than 20 degrees, to two decimals. */
 export function tiltOf(altitude: number): number {
   // none above 45 degrees, where people write; full by 20, the flattest the Pencil reads well (1.15.0, after the native
@@ -65,7 +65,7 @@ export function toolFor(buttons: number, chosen: Tool): Tool {
   return (buttons & 32) !== 0 || (buttons & 2) !== 0 ? 'eraser' : chosen;
 }
 
-/** Whether a pointer going down moves the page instead of writing (1.2.0, Tom: "drag panning … with space bar. and
+/** Whether a pointer going down moves the page instead of writing (1.2.0: "drag panning … with space bar. and
  *  also a hand tool"): the middle mouse button always; any pointer while the hand tool is chosen or the space bar is
  *  held; but a pen's eraser end or barrel button still erases. */
 export function pans(e: { pointerType: string; button: number; buttons: number }, tool: Tool, space: boolean): boolean {

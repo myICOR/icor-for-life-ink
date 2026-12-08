@@ -1,4 +1,4 @@
-/* Pen and pencil ink as a round nib drawn along the line (1.15.1, Tom on the iPad: "still jittering … the more I draw
+/* Pen and pencil ink as a round nib drawn along the line (1.15.1, feedback on the iPad: "still jittering … the more I draw
  * the worse performance gets … fix it for good"). Every pair of neighbouring ink points becomes a short stretch with
  * round ends: a circle at each point, as wide as the pressure there, and the band between the two circles. One fill
  * of all of them is the stroke. A stretch depends on its own two points only, so while the pen moves nothing but the

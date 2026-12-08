@@ -182,7 +182,7 @@ export function snapPoint(x: number, y: number, targets: number[], reach: number
   return [x, y];
 }
 
-/** Moving shapes by (dx, dy) (1.15.4, Tom: "in isometric, rearranging shapes doesn't snap to isometric intersection
+/** Moving shapes by (dx, dy) (1.15.4: "in isometric, rearranging shapes doesn't snap to isometric intersection
  *  points"): the move nudged so the corner that lands nearest a paper point lands on it, when within `reach`; null
  *  when none is close. `corners` are the shapes' corners [x, y, …] before the move. */
 export function snapMove(corners: number[], dx: number, dy: number, l: Lattice, reach: number): [number, number] | null {

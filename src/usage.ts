@@ -1,11 +1,11 @@
-/* What To text costs with your own key, and the limits Ink keeps on it (1.3.1). Tom, 2026-12-01: "whenever we add API
+/* What To text costs with your own key, and the limits Ink keeps on it (1.3.1). 2026-12-01: "whenever we add API
  * tokens for AI access, we need an easy to access usage information, and token costs indicator + usage limits that are
  * independent of what is set on the provider's monthly limits, so we ensure the user won't spend too much."
  *
  * Every own-key reading records one row in usage.jsonl in Ink's plugin folder: the day, the AI, the model, the tokens
  * the provider reported, and the dollars they cost from the price table below. A daily and a monthly limit in dollars,
  * per device, are checked before each reading. A model the table does not price is refused while a limit is on: a
- * limit that cannot count is no limit. Modelled on ICOR AI Chat 1.0.5 (its usage/limits.ts and engine/cost.ts). Pure,
+ * limit that cannot count is no limit. Modelled on ICOR Agents 1.0.5 (its usage/limits.ts and engine/cost.ts). Pure,
  * so test/usage.test.mjs runs it in Node. */
 
 import type { Provider } from './reader';
@@ -48,7 +48,7 @@ export const PRICES: Record<Provider, readonly PriceRow[]> = {
     { model: 'claude-sonnet-5-5', ...p(2, 10, 0.1) },
     { model: 'claude-opus-5-5', ...p(4, 20, 0.2) },
     { model: 'claude-haiku-4-5', ...p(1, 5, 0.1) },
-    // the rows ICOR AI Chat 1.0.5 read from the same page today, for a person who names one of them
+    // the rows ICOR Agents 1.0.5 read from the same page today, for a person who names one of them
     { model: 'claude-sonnet-5', ...p(2, 10, 0.2) },
     { model: 'claude-opus-5', ...p(5, 25, 0.5) },
     { model: 'claude-fable-5-2', ...p(8, 40, 0.2) },
@@ -200,7 +200,7 @@ export interface SpendLimits {
   monthlyUsd: number;
 }
 
-/** The same defaults as ICOR AI Chat. */
+/** The same defaults as ICOR Agents. */
 export const DEFAULT_LIMITS: SpendLimits = { dailyUsd: 2, monthlyUsd: 20 };
 
 /** Where the limits live: this device's local storage, so each device keeps its own. */
@@ -258,7 +258,7 @@ export function pageDollars(v: number): string {
   return `$${v.toFixed(4)}`;
 }
 
-const WHERE = "Ink's settings, Reading handwriting, on this device";
+const WHERE = "ICOR Handwriting's settings, under Advanced, on this device";
 
 export type LimitVerdict = { ok: true; warning: string | null } | { ok: false; message: string };
 
@@ -302,5 +302,5 @@ export function monthLine(spend: Spend): string {
 
 /** The words for a model the price table does not know, while a limit is on. */
 export function unpricedModelMessage(model: string): string {
-  return `Ink does not know what ${model} costs, so your spending limit could not count it. Leave the model empty for the default, name one Ink knows, or set both limits to 0 in ${WHERE} to turn them off.`;
+  return `ICOR Handwriting does not know what ${model} costs, so your spending limit could not count it. Leave the model empty for the default, name one it knows, or set both limits to 0 in ${WHERE} to turn them off.`;
 }

@@ -87,7 +87,7 @@ export function transcribePrompt(pngPath: string | null): string {
   ].join('\n');
 }
 
-/** The line a skill or the AI Chat reads to process a note: what to read, where the picture is, which skill. */
+/** The line a skill or ICOR Agents reads to process a note: what to read, where the picture is, which skill. */
 export function aiPrompt(notePath: string, pngPath: string): string {
   const name = notePath.replace(/^.*\//, '').replace(/\.md$/, '');
   return [

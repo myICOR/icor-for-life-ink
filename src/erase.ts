@@ -18,7 +18,7 @@ export function densify(pts: number[], step: number): number[] {
   return out;
 }
 
-/** One stroke being cut by the eraser, kept while the eraser is down (1.15.2, Tom on the iPad: "the moment I touch a
+/** One stroke being cut by the eraser, kept while the eraser is down (1.15.2, feedback on the iPad: "the moment I touch a
  *  line obsidian freezes"). Its points are made dense once, and each frame only the eraser's new stretch is checked
  *  against them: before, every pen sample cut every touched stroke again against the eraser's whole path, work that
  *  grew with each sample until the iPad froze. A pencil's tilt is carried along with the points. */

@@ -28,7 +28,7 @@ export function isScribble(pts: number[]): boolean {
   }
   const extent = hi - lo;
   if (extent < 8 || len < 3.5 * extent) return false;
-  // compact, as a scribble over a word or two is (1.15.1, Tom: "if I release the pen it deletes everything"): a long
+  // compact, as a scribble over a word or two is (1.15.1: "if I release the pen it deletes everything"): a long
   // sketching line that loops back and forth over the page is drawing, not a scribble
   if (extent > MAX_SCRIBBLE) return false;
   let across = 0;
