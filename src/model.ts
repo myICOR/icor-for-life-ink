@@ -20,7 +20,7 @@ export type Colour = (typeof COLOURS)[number];
 export type Picked = `#${string}`;
 export type StrokeColour = Colour | Picked;
 
-/** The ink types (Tom, 2026-11-30): a pen (pressure and tilt), a pencil (thinner, see-through, grain; tilt shades)
+/** The ink types (2026-11-30): a pen (pressure and tilt), a pencil (thinner, see-through, grain; tilt shades)
  *  and ink, a fountain pen (strong pressure contrast, tapered starts and ends). The highlighter (1.4.0) is a kind of
  *  stroke too: an even, see-through line drawn under all the ink. */
 export const KINDS = ['pen', 'pencil', 'ink', 'highlighter'] as const;
@@ -230,7 +230,7 @@ export function sheetKey(d: InkDoc): string {
   return JSON.stringify([d.mode, d.paper, d.size, d.width, d.page ?? null, d.paperColour ?? null, d.pdf ?? null, d.pdfHeights ?? null]);
 }
 
-/** `into` with the sheet of `from` (1.15.3, Tom: "the page background grid, lines etc is not syncing"): a change from
+/** `into` with the sheet of `from` (1.15.3: "the page background grid, lines etc is not syncing"): a change from
  *  another device brought only its strokes, and the next save here wrote this device's paper back over it. */
 export function withSheet(into: InkDoc, from: InkDoc): InkDoc {
   const out: InkDoc = { ...into, mode: from.mode, paper: from.paper, size: from.size, width: from.width };

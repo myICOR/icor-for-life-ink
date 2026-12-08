@@ -1,4 +1,8 @@
-# ICOR Ink
+# ICOR Handwriting
+
+**Beta.** ICOR for Life 3.0 is in beta: it shows how the ICOR methodology works in Obsidian, and it will change as we learn. An update can bring breaking changes; before a breaking update touches your notes, ICOR for Life tells you what changes, makes a backup and waits for your OK.
+
+**Works best with the ICOR for Life folder.** ICOR Handwriting is part of the ICOR for Life suite, and it is built for the free ICOR for Life folder: the scaffold with the folders, the schema, the templates and the AI instructions the plugins share. Get it at [myicor.com/obsidian](https://myicor.com/obsidian). In a vault without that folder, some features won't find what they expect, and things may not work as this README describes.
 
 **Write by hand in your vault, and keep what you wrote.**
 
@@ -7,7 +11,7 @@ downward as you write, or a canvas without edges. Your ink stays yours, as a
 picture any app can show, and the note waits in your inbox until you read it
 back into your system, by hand or with your AI.
 
-Part of the [ICOR for Life](https://myicor.com) suite.
+Part of the [ICOR for Life](https://myicor.com/obsidian) suite. Formerly called ICOR Ink; the plugin id `icor-for-life-ink` stays, so nothing changes for an existing install.
 
 ## What it is for
 
@@ -36,8 +40,8 @@ Part of the [ICOR for Life](https://myicor.com) suite.
   and it is gone, no eraser needed.
 - **In your vault, not beside it.** *Insert handwriting here* (a command and
   the editor's menu) puts a handwritten note right where you are writing,
-  open in Ink beside it; once read, its typed text shows there too. Double-click
-  ink embedded in any note to open it in Ink. Link writing on the page to a
+  open in ICOR Handwriting beside it; once read, its typed text shows there too. Double-click
+  ink embedded in any note to open it in ICOR Handwriting. Link writing on the page to a
   note: it is underlined with the note's name, a tap with the hand opens it,
   and the handwritten note lists its links, so backlinks and the graph see
   them. Send a selection's text to any note, with a link back to the ink.
@@ -63,9 +67,10 @@ Part of the [ICOR for Life](https://myicor.com) suite.
   corners snap to the paper and to other shapes, when drawn, dragged or moved. Still holding after it snaps, move the pen
   to grow, shrink or turn it, or to set a line's end. Moving a selection, it
   lines up with the edges and middles of other ink, with a guide line.
-- **To text.** The page, or what the lasso holds, read by the AI you choose
-  (Claude, Gemini or GPT, with your own key) and shown right there as typed
-  text. On its own, on the iPad as on the computer.
+- **To text.** The page, or what the lasso holds, read through ICOR Agents
+  where it is there, or by the AI you choose (Claude, Gemini or GPT, with your
+  own key) and shown right there as typed text. On its own, on the iPad as on
+  the computer.
 - **iPad first, with the Apple Pencil.** Pressure, tilt (laid flat the pencil
   shades with the side of its lead), every point it reports, cleaned and
   evenly spaced, drawn as a round nib, so
@@ -82,19 +87,22 @@ Part of the [ICOR for Life](https://myicor.com) suite.
   anywhere on the page, or to the left or right edge to stand it upright
   (double-click the grip to put it back). Focus (F) hides the rest of Obsidian,
   and on a computer goes full screen, so only the page is left.
-- **Process.** The one button that matters (the marked check at the end of the bar): open a note beside the ink and
-  type it up, hand it to your AI (with ICOR AI Chat) to read the handwriting
+- **Process.** The check at the end of the bar (⌘↵ on a computer): open a note beside the ink and
+  type it up, hand it to your AI (with ICOR Agents) to read the handwriting
   and describe the sketches, link it as context into a note or a running
   Workbench project, or archive it.
 
 ## Getting started
 
 "New handwritten note" in the left ribbon or the command palette. The note
-lands in `01 Inbox/` and opens in Ink. Open it again from anywhere and it
-opens in Ink; the note icon in its header shows it as a note (its properties
+lands in your inbox (`00 Inbox/`, or `01 Inbox/` in an older vault) as "2026-12-02 Handwritten note" and opens in ICOR Handwriting. Name it
+in its title at the top (Name this note puts the cursor there, the date stays in front),
+or take the name To text read, offered as one quiet line under the title: "Name it “Roof plan”? ↵". No dialog; its ink
+file follows the name. Open it again from anywhere and it
+opens in ICOR Handwriting; the note icon in its header shows it as a note (its properties
 and `## AI Expansion`), the pen icon brings it back.
 
-Keys in Ink: P pen, N pencil, I ink, K highlighter, E eraser, L lasso, M magnifier, F focus (Escape leaves it), ⌘Z undo, ⇧⌘Z redo, Delete removes what
+Keys in ICOR Handwriting: P pen, N pencil, I ink, K highlighter, E eraser, L lasso, M magnifier, F focus (Escape leaves it), ⌘Z undo, ⇧⌘Z redo, Delete removes what
 the lasso holds, Space and drag pans, ⌘ and scroll (or a pinch) zooms.
 
 ## The files
@@ -102,45 +110,55 @@ the lasso holds, Space and drag pans, ⌘ and scroll (or a pinch) zooms.
 Every handwritten note is two files, both plain and both synced by Obsidian
 Sync with its default settings:
 
-- **The note**, `01 Inbox/2026-11-30 Handwritten note.md`, of type
+- **The note**, `00 Inbox/2026-11-30 Handwritten note.md`, of type
   `handwriting`. Its properties hold the mode and the paper (`ink_mode`,
   `paper`, `paper_size`) and link the ink (`ink_file`); its body shows the ink
   as a picture, then `## AI Expansion`, where the text read from it goes.
 - **The ink**, `10 Files/Images/Handwriting/2026-11-30 Handwritten note.svg`.
   A real SVG: every stroke a path, on a white page, so a browser or any image
   viewer shows it. The pen points themselves (with their pressure) are in the
-  same file, in `<metadata id="icor-ink">`, so Ink opens it again exactly as
+  same file, in `<metadata id="icor-ink">`, so ICOR Handwriting opens it again exactly as
   drawn.
 
 Without the plugin, the note is still a note that shows your drawing.
 
 ## Settings
 
-- **New notes**: the mode, the paper, and the line height, grid size and dot
-  spacing.
-- **Draw with a finger**: until a pen is used.
-- **Open handwritten notes in Ink**.
-- **Folders**: where new notes go (`01 Inbox`), where Archive files them
-  (`04 Notes/Handwriting`), and where the ink goes
-  (`10 Files/Images/Handwriting`).
-- **Reading handwriting**: which AI To text asks (Claude, Gemini or GPT), its
-  key, and its model. The default is each provider's cheapest model that reads
-  pictures (`claude-haiku-5-5`, `gemini-2.5-flash-lite`, `gpt-5-nano`), a
-  fraction of a cent per page on your own account. The key is kept in
-  Obsidian's keychain on the device, never in a file or in the vault; add it on
-  each device you write on. Make one at
+Settings, ICOR Handwriting opens on **Start here**, then **Writing**, **Paper** and a
+folded **Advanced**. Each row says what it does in one line; the "i" beside a
+row says more.
+
+- **Start here**: **Reading handwriting** says how To text reads on this
+  device: "Reads through ICOR Agents · Ready" where ICOR Agents can read a
+  picture (one AI setup for the suite, on your subscription or ICOR Agents'
+  own key); "ICOR Agents is off" with **Turn it on** where it is installed but
+  off; otherwise your own key. Then the **Mode** (Notebook or Canvas) and the
+  **Paper** a new note starts on.
+- **Writing**: draw with a finger (until a pen is used), scribble to erase,
+  circle to select, fill shapes, snap shapes, open notes for writing.
+- **Paper**: the line spacing, shown in millimetres.
+- **Advanced, For phones and tablets**: your own key, for a device without
+  ICOR Agents. Which AI To text asks (Claude, Gemini or GPT), its key
+  (pasted once, kept in Obsidian's keychain on the device, never shown again,
+  never in a file or in the vault; add it on each device you write on; each
+  row links to the page that makes one:
   [Anthropic](https://platform.claude.com/settings/keys),
   [Google AI Studio](https://aistudio.google.com/apikey) or
-  [OpenAI](https://platform.openai.com/api-keys).
+  [OpenAI](https://platform.openai.com/api-keys)), and the model: the
+  cheapest that reads pictures (`claude-haiku-5-5`, `gemini-2.5-flash-lite`,
+  `gpt-5-nano`, a fraction of a cent per page on your own account) or another
+  you name.
 - **Spent with your key, and spending limits**: what To text has cost with your
   key today and this month on this device, against a daily and a monthly limit
-  of Ink's own ($2 and $20 by default; 0 turns one off), apart from any limit
-  your provider has. Ink checks them before every reading and refuses one once
+  of its own ($2 and $20 by default; 0 turns one off), apart from any limit
+  your provider has. It checks them before every reading and refuses one once
   a limit is reached, and refuses a model it has no price for while a limit is
   on. Each reading also shows what it cost and where today and the month stand.
-- **Your subscription first**: on a computer where ICOR AI Chat finds Claude
-  Code or Codex signed in, To text reads through that subscription and spends
-  nothing from your key.
+- **Advanced, Keychain and Folders**: the name the key is kept under, and
+  where new notes go, where Archive files them, and where the ink goes, each
+  picked from your folders. Left as they are, they follow the vault's folder
+  order in `_System/schema.json`: the inbox (`00 Inbox`), the handwriting
+  type's folder (`04 Notes/Handwriting`) and `10 Files/Images/Handwriting`.
 
 ## What it touches
 
@@ -154,25 +172,25 @@ Without the plugin, the note is still a note that shows your drawing.
   its page. *Send as text* adds the read text at the end of the note you pick,
   as a callout. Archive moves the note with Obsidian's own rename, so links
   follow.
-  One line per reading with your key in `usage.jsonl` in Ink's plugin folder:
+  One line per reading with your key in `usage.jsonl` in the plugin's own folder:
   the day, the AI and model, the tokens and what they cost. No text, no picture.
 - **Reads** a PDF you choose to write on, to draw its pages (with Obsidian's
   own PDF.js); it never changes the PDF.
-- **Never** changes an SVG that is not an Ink file, and never deletes a note.
+- **Never** changes an SVG that is not an ICOR Handwriting file, and never deletes a note.
 - **To text** sends a picture of the page, or of what the lasso holds, and
   the instruction to read it, to the AI you chose in the settings, with your
   own key: `api.anthropic.com`, `generativelanguage.googleapis.com` or
   `api.openai.com`. Only when you press To text, and nothing else: no note
   text, no other files, no telemetry. The provider bills your own account. On
   Gemini's free tier, Google may use what you send to improve its products.
-- **With a subscription**, on a computer where ICOR AI Chat (a plugin of its
-  own) finds Claude Code or Codex, To text hands the picture to AI Chat's lead
-  bot instead, and nothing goes out from Ink itself.
-- **Without a key**, on a computer where ICOR AI Chat (a plugin of its own) can
-  show its AI a picture, To text and **Read with AI** hand the note to ICOR AI
-  Chat instead, only when you press them.
+- **Through ICOR Agents**, wherever ICOR Agents (a plugin of its own) can
+  show its AI a picture, To text hands the picture to ICOR Agents' lead bot
+  instead, on your subscription or ICOR Agents' own key, and nothing goes out
+  from ICOR Handwriting itself. Its own key is used only where ICOR Agents is not there or
+  cannot read a picture. **Read with AI** hands the note to ICOR Agents, only
+  when you press it.
 
-**That one request is Ink's only network connection; it starts no process.**
+**That one request is ICOR Handwriting's only network connection; it starts no process.**
 
 ## Good to know
 
@@ -191,15 +209,15 @@ The pen's outline is drawn by [perfect-freehand](https://github.com/steveruizok/
 
 ## Part of the ICOR for Life suite
 
-ICOR Ink is one of the plugins of ICOR for Life: your life and work in Obsidian as plain markdown, organised by ICOR (Input, Control, Output, Refine). Each plugin works on its own. Together they work best, because they share one structure for your notes, one look and one place for your AI.
+ICOR Handwriting is one of the plugins of [ICOR for Life](https://myicor.com/obsidian): your life and work in Obsidian as plain markdown, organised by ICOR (Input, Control, Output, Refine). Each plugin works on its own. Together they work best, because they share one structure for your notes, one look and one place for your AI.
 
 - [ICOR Objects](https://community.obsidian.md/plugins/icor-for-life-objects): your notes as connected objects, each of the right type in its folder.
 - [ICOR Journal](https://community.obsidian.md/plugins/icor-for-life-journal): your journal entries as a calm journal you can browse.
 - [ICOR Planner](https://community.obsidian.md/plugins/icor-for-life-planner): your week on one board, with tasks, starred email and calendars.
-- [ICOR AI Chat](https://community.obsidian.md/plugins/icor-for-life-chat): a chat panel and bots that work from your vault.
+- [ICOR Agents](https://community.obsidian.md/plugins/icor-for-life-chat): a chat panel and bots that work from your vault.
 - [ICOR Connect](https://community.obsidian.md/plugins/icor-for-life-connect): your myICOR membership inside your vault.
 - [ICOR Canvases](https://community.obsidian.md/plugins/icor-for-life-canvases): ink, nested canvases, and where every note sits on them.
-- **ICOR Ink** (this plugin): handwritten notes in a notebook or on a canvas, with a pen that feels pressure.
+- **ICOR Handwriting** (this plugin): handwritten notes in a notebook or on a canvas, with a pen that feels pressure.
 - [ICOR Focus](https://community.obsidian.md/plugins/icor-for-life-focus): a map of where your attention goes.
 - [ICOR Outliner](https://community.obsidian.md/plugins/icor-for-life-outliner): lists that behave like an outline.
 - [ICOR PDF Annotation](https://community.obsidian.md/plugins/icor-for-life-pdf-annotation): highlights on a PDF as notes in your vault.
@@ -208,7 +226,7 @@ ICOR Ink is one of the plugins of ICOR for Life: your life and work in Obsidian 
 - [ICOR Terminal](https://community.obsidian.md/plugins/icor-for-life-terminal): a real terminal inside your vault.
 - [ICOR Interface](https://community.obsidian.md/plugins/icor-for-life-interface): the vault's look in one place, drawn by the INKLINE theme.
 
-They are made for the ICOR for Life vault, which sets up the folders, the note types and the AI they share. Get it, and learn the ICOR way, at [myicor.com](https://myicor.com).
+They are made for the ICOR for Life vault, which sets up the folders, the note types and the AI they share. Get it, and learn the ICOR way, at [myicor.com/obsidian](https://myicor.com/obsidian).
 
 ## Licence
 

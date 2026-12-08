@@ -113,6 +113,7 @@
 .icor-ink__bar .icor-ink__process {
   min-width: 32px;
   padding: 0 8px;
+  gap: 6px;
 }
 
 .icor-ink__bar .icor-ink__process svg {
@@ -595,4 +596,123 @@ body.icor-ink-focus.icor-ink-focus .workspace-tabs:not(:has(.is-ink-focus)) {
   width: 32px;
   height: 18px;
   transform: rotate(90deg);
+}
+
+/* naming a note (1.15.5) */
+/* what does not fit the page, behind More (1.15.6) */
+.icor-ink__overflow {
+  position: absolute;
+  left: var(--x, 8px);
+  top: var(--y, 56px);
+  z-index: 5;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  max-width: calc(100% - 16px);
+  padding: 6px;
+}
+
+/* the handwriting type's colour from the vault's schema (1.16.0), on Ink's own pen icons only */
+.workspace-leaf-content[data-type="icor-for-life-ink"] .view-header-icon,
+.workspace-tab-header[data-type="icor-for-life-ink"] .workspace-tab-header-inner-icon,
+.view-action.icor-ink__open {
+  color: var(--icor-ink-type, inherit);
+}
+
+/* while the More card is open the page moves down by its height (1.17.1) */
+.icor-ink__stage {
+  transition: transform 140ms ease;
+}
+
+.icor-ink__stage.is-shifted {
+  transform: translateY(var(--icor-ink-shift, 0px));
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .icor-ink__stage {
+    transition: none;
+  }
+}
+
+/* ---------- the settings page (1.18.0), on the ICOR kit's ---------------------------------------------------------
+   "Start here" holds the Reading handwriting block (its own card), then the card with Mode and Paper. The spacing
+   slider is neutral: its track a quiet fill, its knob the solid ink, never the marker; its value reads in mm. */
+.ink-set-start > .ik-set-connect { margin-bottom: 12px; }
+.ik-set .ink-set-size .slider,
+.ik-set .ink-set-size input[type='range'] {
+  appearance: none;
+  flex: 1 1 0;
+  min-width: 0;
+  height: 4px;
+  border-radius: var(--ik-r-key, 5px);
+  background: var(--ik-fill-2, var(--background-modifier-border));
+}
+.ik-set .ink-set-size input[type='range']::-webkit-slider-thumb {
+  appearance: none;
+  width: 16px;
+  height: 16px;
+  border: 0;
+  border-radius: 50%;
+  background: var(--ik-solid, var(--text-normal));
+  box-shadow: 0 0 0 1px var(--ik-border, var(--background-modifier-border));
+  cursor: var(--cursor, pointer);
+}
+.ik-set .ink-set-size input[type='range']::-moz-range-thumb {
+  width: 16px;
+  height: 16px;
+  border: 0;
+  border-radius: 50%;
+  background: var(--ik-solid, var(--text-normal));
+}
+.ik-set .ink-set-size input[type='range']::-moz-range-progress { background: var(--ik-text-3, var(--text-faint)); }
+.ink-set-size__value {
+  flex: none;
+  min-width: 48px;
+  text-align: right;
+  font-size: var(--ik-t-meta, 12px);
+  font-variant-numeric: tabular-nums;
+  color: var(--ik-text-2, var(--text-muted));
+}
+.ink-set-key__get { margin-left: 4px; }
+
+/* the name read from the handwriting, offered as one quiet line just under the title (1.19.0, ICOR-77): text-2 words,
+   the kit's quiet key cap, no box and no marker; a soft fill only under the pointer or the keyboard */
+.icor-ink__suggest {
+  position: absolute;
+  top: 8px;
+  left: 12px;
+  z-index: 3;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: calc(100% - 24px);
+  padding: 2px 6px;
+  border-radius: var(--ik-r-sm, 4px);
+  color: var(--ik-text-2, var(--text-muted));
+  font-size: var(--ik-t-meta, 12px);
+  line-height: 16px;
+  cursor: var(--cursor);
+}
+
+.icor-ink__suggest > span:first-child {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.icor-ink__suggest:hover,
+.icor-ink__suggest:focus-visible {
+  background: var(--ik-fill, var(--background-modifier-hover));
+  color: var(--ik-text, var(--text-normal));
+}
+
+.icor-ink__bar.is-left ~ .icor-ink__suggest {
+  left: 64px;
+}
+
+@media (pointer: coarse) {
+  .icor-ink__suggest {
+    min-height: 44px;
+  }
 }

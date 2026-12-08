@@ -1,4 +1,4 @@
-/* Reading handwriting with the person's own AI key (1.3.0, Tom: "it needs to work stand alone … offer api to any
+/* Reading handwriting with the person's own AI key (1.3.0: "it needs to work stand alone … offer api to any
  * gemini, gpt, claude and the cheapest model would be fast and cheap"). One request per To text: the picture of the
  * ink and the instruction go to the provider the person chose, and the typed text comes back. The key stays in
  * Obsidian's keychain on the device; only its name is in the settings. Pure: the request is built and the answer read
@@ -83,8 +83,8 @@ export function readAnswer(provider: Provider, status: number, json: unknown): s
   const name = PROVIDER[provider].name;
   // Gemini answers a wrong key with 400 and says so in its message
   const badKey = status === 400 && /api key/i.test(apiError(json) ?? '');
-  if (status === 401 || status === 403 || badKey) throw new Error(`${name} did not accept the key. Check it in Ink's settings.`);
-  if (status === 404) throw new Error(`${name} does not know that model. Check the model in Ink's settings, or leave it empty for the default.`);
+  if (status === 401 || status === 403 || badKey) throw new Error(`${name} did not accept the key. Check it in ICOR Handwriting's settings.`);
+  if (status === 404) throw new Error(`${name} does not know that model. Check the model in ICOR Handwriting's settings, or leave it empty for the default.`);
   if (status === 429) throw new Error(`${name} says too many requests, or the account has no credit left. Try again in a minute.`);
   if (status < 200 || status >= 300) throw new Error(`${name} answered ${status}${apiError(json) ? `: ${apiError(json)}` : ''}`);
   const j = obj(json);

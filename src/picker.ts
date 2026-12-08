@@ -2,6 +2,7 @@
  * briefs of the Workbench folders in progress come first (the running work the ink most often feeds), then every
  * other note, newest first. `null` is the "new note" row, when there is one. */
 import { App, FuzzySuggestModal, TFile } from 'obsidian';
+import type { InkFolders } from './folders';
 
 export interface PickerOptions {
   placeholder: string;
@@ -11,29 +12,31 @@ export interface PickerOptions {
   onPick: (file: TFile | null) => Promise<void>;
 }
 
-const WORKBENCH = '08 Workbench/';
-
-export function isRunningBrief(path: string): boolean {
-  return path.startsWith(WORKBENCH) && !path.startsWith(`${WORKBENCH}Done/`) && /\/brief\.md$/.test(path);
+/** A running Workbench piece's brief (its folder from the vault's schema since 1.16.0). */
+export function isRunningBrief(path: string, workbench = '08 Workbench'): boolean {
+  const w = `${workbench}/`;
+  return path.startsWith(w) && !path.startsWith(`${w}Done/`) && /\/brief\.md$/.test(path);
 }
 
 export class NotePicker extends FuzzySuggestModal<TFile | null> {
-  constructor(app: App, private opts: PickerOptions) {
+  constructor(app: App, private where: Pick<InkFolders, 'daily' | 'planner' | 'workbench'>, private opts: PickerOptions) {
     super(app);
     this.setPlaceholder(opts.placeholder);
   }
 
   getItems(): (TFile | null)[] {
-    const files = this.app.vault.getMarkdownFiles().filter((f) => f !== this.opts.exclude && !f.path.startsWith('00 Daily Notes/') && !f.path.startsWith('07 Planner/'));
+    const { daily, planner, workbench } = this.where;
+    const files = this.app.vault.getMarkdownFiles().filter((f) => f !== this.opts.exclude && !f.path.startsWith(`${daily}/`) && !f.path.startsWith(`${planner}/`));
     files.sort((a, b) => b.stat.mtime - a.stat.mtime);
-    const ordered = this.opts.workbenchFirst ? [...files.filter((f) => isRunningBrief(f.path)), ...files.filter((f) => !isRunningBrief(f.path))] : files;
+    const brief = (f: TFile) => isRunningBrief(f.path, workbench);
+    const ordered = this.opts.workbenchFirst ? [...files.filter(brief), ...files.filter((f) => !brief(f))] : files;
     return this.opts.newLabel ? [null, ...ordered] : ordered;
   }
 
   getItemText(item: TFile | null): string {
     if (!item) return this.opts.newLabel ?? '';
     // a brief is known by its Workbench folder's name
-    return isRunningBrief(item.path) ? `${item.parent?.name ?? item.basename} (Workbench)` : item.path.replace(/\.md$/, '');
+    return isRunningBrief(item.path, this.where.workbench) ? `${item.parent?.name ?? item.basename} (Workbench)` : item.path.replace(/\.md$/, '');
   }
 
   onChooseItem(item: TFile | null): void {
@@ -60,3 +63,5 @@ export class PdfPicker extends FuzzySuggestModal<TFile> {
     this.onPick(item);
   }
 }
+
+/** Naming a handwritten note (1.15.5): one field with the title (without its date), saved with Enter or the button. */

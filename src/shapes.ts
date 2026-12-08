@@ -1,4 +1,4 @@
-/* The shape converter (Tom, 2026-11-30): a rough line, circle, ellipse, rectangle or triangle becomes a clean one when
+/* The shape converter (2026-11-30): a rough line, circle, ellipse, rectangle or triangle becomes a clean one when
  * the pen is held still at the end of the stroke. Recognition is plain geometry on the stroke's points: no model, no
  * network. What comes back is still a stroke (its points along the clean shape), so the file format does not change
  * and undo brings the rough stroke back. Pure. */

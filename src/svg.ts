@@ -63,7 +63,7 @@ export function toSvg(doc: InkDoc): string {
   const grain = doc.strokes.some((s) => s.kind === 'pencil') ? GRAIN : '';
   return [
     `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${f.x} ${f.y} ${f.w} ${f.h}" width="${f.w}" height="${f.h}">`,
-    '  <!-- A handwritten note from ICOR Ink. The pen points are in <metadata>; the paths are drawn from them. -->',
+    '  <!-- A handwritten note from ICOR Handwriting. The pen points are in <metadata>; the paths are drawn from them. -->',
     `  <metadata id="icor-ink">${escape(JSON.stringify(data))}</metadata>`,
     grain,
     `  <rect x="${f.x}" y="${f.y}" width="${f.w}" height="${f.h}" fill="${doc.paperColour ? PAPER_HEX[doc.paperColour].page : '#ffffff'}"/>`,

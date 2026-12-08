@@ -1,4 +1,4 @@
-/* The pen's samples made into ink points (1.15.0, Tom on the iPad: "the jittering while drawing is still there … the
+/* The pen's samples made into ink points (1.15.0, feedback on the iPad: "the jittering while drawing is still there … the
  * results look very broken"). The Apple Pencil reports 240 points a second, often less than a pixel apart. Drawn as
  * they come, the tiny wobble between such close points reads as the line turning back on itself, and the outline
  * puts a round cap at every such "corner": the fans and saw teeth. Native ink engines thin and smooth the samples
