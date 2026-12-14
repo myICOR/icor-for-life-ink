@@ -8,7 +8,7 @@
  * picture of the page to the AI the person chose, with their own key (see reader.ts), counted against the spending
  * limits in usage.ts and recorded in usage.jsonl in Ink's own folder. Read with AI hands the note to ICOR Agents,
  * which is its own plugin with its own settings. */
-import { MarkdownView, Menu, Notice, Plugin, TFile, TFolder, arrayBufferToBase64, normalizePath, requestUrl } from 'obsidian';
+import { MarkdownView, Menu, Modal, Notice, Plugin, TFile, TFolder, arrayBufferToBase64, normalizePath, requestUrl } from 'obsidian';
 import type { Editor, WorkspaceLeaf } from 'obsidian';
 import { WAIT_MS, within } from './ask';
 import { canHandOver, chatApi, relayPlan } from './chat';
@@ -599,7 +599,20 @@ export default class InkPlugin extends Plugin {
       const verdict = checkLimits(spendFrom(await this.usageRows()), limits);
       if (!verdict.ok) { view.showText({ error: verdict.message }); return; }
     }
+    const scope = strokes.length < doc.strokes.length ? 'the selected handwriting' : 'the entire handwritten page';
+    const destination = own ? PROVIDER[own.provider].name : 'your AI through ICOR Agents';
     const run = ++view.readRun;
+    const confirmed = await new Promise<boolean>((resolve) => {
+      const modal = new Modal(this.app);
+      modal.titleEl.setText('Send handwriting for transcription?');
+      modal.contentEl.createEl('p', { text: 'Send an image of ' + scope + ' to ' + destination + '. ' + (sendTo ? 'The text goes to ' + sendTo.basename + '.' : 'Review the text here before using it.') });
+      const row = modal.contentEl.createDiv('modal-button-container');
+      row.createEl('button', { text: 'Cancel' }).addEventListener('click', () => modal.close());
+      row.createEl('button', { cls: 'mod-cta', text: 'Send image' }).addEventListener('click', () => { resolve(true); modal.close(); });
+      modal.onClose = () => resolve(false);
+      modal.open();
+    });
+    if (!confirmed || run !== view.readRun || view.file !== note) return;
     view.showText({ reading: true });
     const who = own ? PROVIDER[own.provider].name : 'your AI';
     let spent: UsageRow | null = null;
